@@ -31,6 +31,8 @@ export function rotationOf(d: Day, owned: Build): Spell[] {
   return [...(mage ? ['missile'] : []), ...cls, ...sp];
 }
 
+/** Difficulty eased on top of the calibrated curves (difficulty.ts): rooms 1-4 monster strength, boss toughness and damage. */
+export const EASE = { rooms: 0.9, boss: 0.7 };
 /** No starting-shop item costs more than the starting gold, after the price swing. */
 export const SHOP_CAP = 120;
 export function day(date: string, diff?: number[]): Day {
@@ -74,7 +76,7 @@ export function day(date: string, diff?: number[]): Day {
   const bossName = `${BOSS_NAMES[rint(r, 0, BOSS_NAMES.length - 1)]} ${BOSS_EPITHETS[rint(r, 0, BOSS_EPITHETS.length - 1)]}`;
   base.rest = rint(r, 2, 6);
   const classes = shuffle(r, CLASSES).slice(0, 3);
-  return { date, shop: { items, skills }, price, base, boss, bossName, cls: classes[0], classes, diff: [...(diff ?? DIFF[boss.name] ?? DIFF_BASE)] };
+  return { date, shop: { items, skills }, price, base, boss, bossName, cls: classes[0], classes, diff: diff ? [...diff] : (DIFF[boss.name] ?? DIFF_BASE).map((x, i) => x * (i < 4 ? EASE.rooms : EASE.boss)) };
 }
 /** The day as played by one class: the class's stat lean is added to the base spread. */
 export function withClass(d: Day, id?: string): Day {
