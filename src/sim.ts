@@ -32,7 +32,7 @@ export function rotationOf(d: Day, owned: Build): Spell[] {
 }
 
 /** Difficulty eased on top of the calibrated curves (difficulty.ts): rooms 1-4 monster strength, boss toughness and damage. */
-export const EASE = { rooms: 0.9, boss: 0.7 };
+export const EASE = { rooms: 1, boss: 0.7 };
 /** No starting-shop item costs more than the starting gold, after the price swing. */
 export const SHOP_CAP = 120;
 export function day(date: string, diff?: number[]): Day {
