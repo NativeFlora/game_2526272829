@@ -1,6 +1,8 @@
 // dunge.io daily board. GET /runs?date=YYYY-MM-DD lists the day's runs; POST /runs {player, run} adds one.
 // One run per player per day; runs are re-simulated by every client before they're shown.
+// Names with slurs or profanity are stored as "Anonymous" (src/names.ts, shared with the game).
 import { DurableObject } from 'cloudflare:workers';
+import { cleanName } from '../../src/names';
 
 interface Env { DAY: DurableObjectNamespace<Day> }
 
@@ -61,6 +63,7 @@ export default {
       // Only the current UTC day (with a day of slack either side for clocks and midnight).
       if (![today(-1), today(), today(1)].includes(run.date)) return json({ error: 'not today' }, 400);
       if (typeof run.score !== 'number' || !Array.isArray(run.stages) || !Array.isArray(run.choices)) return json({ error: 'bad run' }, 400);
+      run.name = cleanName(run.name); // slurs and profanity are stored as "Anonymous"
       const ip = await sha((req.headers.get('CF-Connecting-IP') ?? '') + run.date);
       const r = await env.DAY.get(env.DAY.idFromName(run.date)).add(player, ip, JSON.stringify(run));
       return r === 'ok' ? json({ ok: true }, 201) : r === 'dupe' ? json({ error: 'already played' }, 409) : json({ error: 'limit' }, 429);

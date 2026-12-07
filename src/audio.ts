@@ -35,9 +35,19 @@ function applyVol() { if (ctx) master.gain.setTargetAtTime(muted ? 0 : touch ? 0
 /** Call on the first click or key press: browsers only allow audio after a gesture. */
 export function unlock() {
   const c = boot(); if (!c) return;
-  if (c.state === 'suspended') c.resume();
+  if (c.state !== 'running' && !away()) c.resume();
   if (!started) { started = true; startMusic(); }
 }
+/** Sound plays only while the page is visible and focused: switching tab or app, locking the phone or
+ *  clicking into another window pauses everything (the audio clock stops, so music picks up where it left off). */
+const away = () => document.hidden || !document.hasFocus();
+function syncFocus() {
+  if (!ctx) return;
+  if (away()) { if (ctx.state === 'running') ctx.suspend(); }
+  else if (started && ctx.state !== 'running') ctx.resume();
+}
+for (const ev of ['blur', 'focus', 'pagehide', 'pageshow']) window.addEventListener(ev, syncFocus);
+document.addEventListener('visibilitychange', syncFocus);
 export function setVolume(v: number) { vol = Math.min(1, Math.max(0, v)); set(KEY_VOL, String(vol)); if (vol > 0 && muted) setMuted(false); applyVol(); }
 export function setMuted(m: boolean) { muted = m; set(KEY_MUTE, m ? '1' : '0'); applyVol(); }
 export function setBattle(on: boolean) { battle = on; }

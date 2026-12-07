@@ -5,6 +5,7 @@ import {
   Run, Ev, Foe, Choice, Build,
 } from './sim';
 import { hashStr, utcDate } from './rng';
+import { badName, cleanName } from './names';
 import { synergy } from './synergy';
 import { MOD_ELEM, ELEM_COLOR } from './content';
 import { spellOf, itemSprite, skillSprite, coinSprite, starSprite, classSprite, monsterSprite, shapeSprite, kNpc } from './sprites';
@@ -156,7 +157,7 @@ function verify(e: any): Entry | null {
     if (!e || e.date !== DATE || !Array.isArray(e.stages) || !Array.isArray(e.choices)) return null;
     const r = replay(DATE, String(e.cls), e.stages, e.choices, !e.dead);
     if (typeof r === 'string' || r.dead !== !!e.dead || finalScore(r).total !== e.score) return null;
-    return withDaily({ ...e, name: String(e.name ?? '???').slice(0, 16), rooms: r.room, killer: r.killer });
+    return withDaily({ ...e, name: cleanName(e.name), rooms: r.room, killer: r.killer });
   } catch { return null; }
 }
 async function loadShared() {
@@ -184,11 +185,15 @@ function boardEntries(): Entry[] {
   const all = [...shared];
   for (const e of local) if (!all.some(x => x.at === e.at && x.score === e.score)) all.push(e);
   const key = (e: Entry) => (showInfinite ? e.score : e.daily ?? e.score);
-  return all.filter(e => !(hidePractice && e.ranked === false)).filter(e => !showInfinite || e.rooms > DAILY_ROOMS || (e.rooms === DAILY_ROOMS && e.dead)).sort((a, b) => key(b) - key(a));
+  const mineOf = (e: Entry) => e.mine || local.some(x => x.at === e.at && x.score === e.score);
+  return all.filter(e => showOthers || mineOf(e)).filter(e => !(hidePractice && e.ranked === false)).filter(e => !showInfinite || e.rooms > DAILY_ROOMS || (e.rooms === DAILY_ROOMS && e.dead)).sort((a, b) => key(b) - key(a));
 }
 let showInfinite = false;
+const boardToggles = () => `<label class="infbox"><input type="checkbox" data-act="others" ${showOthers ? 'checked' : ''}> Show other players' runs</label><label class="infbox"><input type="checkbox" data-act="hideprac" ${hidePractice ? 'checked' : ''}> Hide my practice runs</label><label class="infbox"><input type="checkbox" data-act="infboard" ${showInfinite ? 'checked' : ''}> Show infinite-mode scores</label>`;
 let tipMode = 0;
-let hidePractice = ls.get('dungeio:hidePractice') === '1';
+/** Board view toggles. Every visit starts on the standard view: everyone's ranked daily scores. */
+let hidePractice = true;
+let showOthers = true;
 /** Today's ranked run from this browser, if it's been played. */
 function myDaily(): Entry | null { const e = store.board().find(x => x.ranked); return e ? withDaily({ ...e, mine: true }) : null; }
 const boardKey = (e: Entry) => (showInfinite ? e.score : e.daily ?? e.score);
@@ -215,8 +220,9 @@ function htmlBoard() {
   const mine = !!sel && !!me && sel.at === me.at && sel.score === me.score;
   const cls = sel ? CLASSES.find(c => c.id === sel.cls) : undefined;
   return `
-  <section class="hero-band"><h1>Results</h1><p class="lede">${DATE} · ${!me ? 'the board opens once your daily run is done' : sharedState === 'ok' ? 'everyone who played today' : 'runs from this browser'}${me && sharedState === 'loading' ? ' (loading…)' : ''}</p></section>
-  ${me ? `<section class="cols">
+  <section class="hero-band res-head"><div><h1>Results</h1><p class="lede">${DATE} · ${!me ? 'the board opens once your daily run is done' : sharedState === 'ok' ? 'everyone who played today' : 'runs from this browser'}${me && sharedState === 'loading' ? ' (loading…)' : ''}</p></div><button class="primary" data-act="menu">Back</button></section>
+  <section class="results${me ? '' : ' solo'}">
+    <div class="res-left">${me ? `
     <div class="card"><h2>${mine ? 'Your daily run' : sel ? 'Selected run' : 'Your daily run'}</h2>${sel && pl ? `
       <div class="hero-row">${img(classSprite(sel.cls, cls?.color ?? "#888"), 'px big char')}<div><b>${h(sel.name)}</b> <span class="mute">${h(cls?.name ?? '')}</span>${sel.ranked === false ? ' <span class="mute small">(practice)</span>' : ''}
         <div class="mute runline">${sel.rooms >= DAILY_ROOMS && !(sel.dead && sel.rooms === DAILY_ROOMS) ? `Cleared room ${DAILY_ROOMS}` : `Died in room ${Math.min(sel.rooms, DAILY_ROOMS - 1) + 1}`}${sel.rooms > DAILY_ROOMS ? `, then reached room ${sel.rooms + (sel.dead ? 1 : 0)} in infinite mode` : ''}</div></div></div>
@@ -225,14 +231,15 @@ function htmlBoard() {
       ${pl.on ? '' : '<p class="mute small">This run isn\'t on this board (no infinite rooms).</p>'}
       <button class="primary" data-act="watchsel">Watch this run</button>` : '<p class="mute">Finish today\'s ranked run to see where you place.</p>'}
     </div>
-    <div class="card"><h2>${showInfinite ? 'Infinite scores' : 'Daily scores'}</h2>
-      <label class="infbox"><input type="checkbox" data-act="infboard" ${showInfinite ? 'checked' : ''}> Show infinite-mode scores</label><label class="infbox"><input type="checkbox" data-act="hideprac" ${hidePractice ? 'checked' : ''}> Hide my practice runs</label>
+    ` : ''}${htmlReplays(me ? sel : null)}</div>
+    ${me ? `
+    <div class="card scores"><h2>${showInfinite ? 'Infinite scores' : 'Daily scores'}</h2>
+      ${boardToggles()}
       <div class="board-scroll">${boardRows(board, 100, me ?? undefined)}</div>
       <p class="mute small">Tap a name to see the run, or ▶ to watch it. Click the arena or press Space to pause.</p>
     </div>
-  </section>` : ''}
-  <section class="cols">${htmlReplays(me ? sel : null)}</section>
-  <section class="btns center"><button class="primary" data-act="menu">Back</button></section>`;
+    ` : ''}
+  </section>`;
 }
 // ---------- replay files: a run's day, class, name, purchases and choices, as text anyone can load to watch ----------
 const REPLAY_TAG = 'DUNGEIO-REPLAY-1:';
@@ -249,21 +256,38 @@ function decodeReplay(text: string): Entry | string {
   let out: Entry | string;
   try {
     if (!t.startsWith(REPLAY_TAG)) throw new Error('tag');
-    const o = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(t.slice(REPLAY_TAG.length)), c => c.charCodeAt(0))));
+    const o = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(t.slice(REPLAY_TAG.length).replace(/\s+/g, '')), c => c.charCodeAt(0))));
     const r = replay(String(o.d), String(o.c), o.s, o.ch, !o.x);
     out = typeof r === 'string' ? `That replay doesn't check out (${r}).`
-      : { name: String(o.n ?? '?').slice(0, 24), date: String(o.d), cls: String(o.c), score: finalScore(r).total, rooms: r.room, dead: r.dead, killer: r.killer, stages: o.s, choices: o.ch, at: 0, ranked: false };
+      : { name: cleanName(o.n), date: String(o.d), cls: String(o.c), score: finalScore(r).total, rooms: r.room, dead: r.dead, killer: r.killer, stages: o.s, choices: o.ch, at: 0, ranked: false };
   } catch { out = "That isn't a dunge.io replay file."; }
   decoded.set(t, out);
   return out;
 }
-function downloadReplay(e: Entry) {
+/** Save a replay file. Phones get the share sheet (Save to Files, Drive, messages…); elsewhere it downloads. */
+async function downloadReplay(e: Entry) {
+  const fname = `dungeio-${e.date}-${e.name.replace(/[^\w-]+/g, '_')}-${e.score}.txt`, text = encodeReplay(e);
+  const coarse = (() => { try { return matchMedia('(hover: none) and (pointer: coarse)').matches; } catch { return false; } })();
+  try {
+    const file = new File([text], fname, { type: 'text/plain' });
+    if (coarse && navigator.canShare?.({ files: [file] })) { await navigator.share({ files: [file], title: `dunge.io replay: ${e.name}` }); return; }
+  } catch (err) { if ((err as Error)?.name === 'AbortError') return; /* share failed: fall back to a download */ }
   const a = document.createElement('a');
-  a.href = URL.createObjectURL(new Blob([encodeReplay(e)], { type: 'text/plain' }));
-  a.download = `dungeio-${e.date}-${e.name.replace(/[^\w-]+/g, '_')}-${e.score}.txt`;
+  a.href = URL.createObjectURL(new Blob([text], { type: 'text/plain' }));
+  a.download = fname; a.rel = 'noopener';
   document.body.appendChild(a); a.click(); a.remove();
-  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  setTimeout(() => URL.revokeObjectURL(a.href), 60_000); // mobile browsers fetch the blob late
 }
+/** One file picker for the whole page, outside the re-rendered UI, so a re-render while the picker is open
+ *  (phones resize the viewport around it) can't drop the chosen file. Any file type: phones often don't
+ *  tag .txt files as text/plain. */
+const replayPicker = (() => {
+  const inp = document.createElement('input');
+  inp.type = 'file'; inp.style.cssText = 'position:fixed;left:-9999px;width:1px;height:1px;opacity:0';
+  inp.addEventListener('change', () => { const f = inp.files?.[0]; inp.value = ''; if (f) loadReplayFile(f); });
+  document.body.appendChild(inp);
+  return inp;
+})();
 /** Replays saved in this browser (encoded text, newest first). */
 const library = {
   all(): string[] { try { const v = JSON.parse(ls.get('dungeio:replays') ?? '[]'); return Array.isArray(v) ? v : []; } catch { return []; } },
@@ -278,8 +302,7 @@ function htmlReplays(sel: Entry | null) {
     return `<li><span class="btag"><span class="bname">${h(e.name)}<em>${h(cls?.name ?? '')}</em></span><span class="mute">${h(e.date)} · ${e.dead ? `died in room ${e.rooms + 1}` : `cleared room ${e.rooms}`}</span></span><b>${e.score.toLocaleString()}</b><span class="libbtns"><button class="watchbtn" data-act="libw:${i}" data-tip="Watch this replay">▶</button><button class="watchbtn" data-act="libd:${i}" data-tip="Download this replay">⬇</button><button class="watchbtn" data-act="libx:${i}" data-tip="Remove from this browser">✕</button></span></li>`; }).join('');
   return `<div class="card"><h2>Replays</h2>
     <p class="mute small">A replay is a small text file holding a run's day, class and choices. Anyone can load it here to watch the run.</p>
-    <div class="btns">${sel ? `<button data-act="dlsel">Download ${h(sel.name)}'s run</button><button data-act="savesel">Save it here</button>` : ''}<button class="primary" data-act="upload">Load a replay file</button></div>
-    <input type="file" id="rfile" accept=".txt,text/plain" hidden>
+    <div class="btns">${sel ? `<button data-act="dlsel" data-tip="Download ${h(sel.name)}'s run as a replay file">Download run</button><button data-act="savesel" data-tip="Keep ${h(sel.name)}'s run in this browser">Save here</button>` : ''}<button class="primary" data-act="upload">Load replay file</button></div>
     <p class="mute small" id="rmsg">${h(replayMsg)}</p>
     <h3>Saved in this browser</h3>
     <ol class="board">${rows || '<li class="empty"><span class="mute">No saved replays yet.</span></li>'}</ol>
@@ -382,7 +405,15 @@ function render() {
   if (mode === 'shop') showDetail(hover || shopMods()[cursor].id);
   inlineTips(ui);
   typeTalk();
+  fitResults();
 }
+/** Results on desktop: the two columns end at the bottom of the window, so the page itself doesn't scroll. */
+function fitResults() {
+  const r = ui.querySelector<HTMLElement>('.results'); if (!r) return;
+  const top = r.getBoundingClientRect().top + window.scrollY, below = document.documentElement.scrollHeight - top - r.offsetHeight;
+  r.style.setProperty('--res-off', `${Math.ceil(top + Math.max(0, below)) + 2}px`);
+}
+window.addEventListener('resize', () => { if (mode === 'board') { const r = ui.querySelector<HTMLElement>('.results'); r?.style.removeProperty('--res-off'); fitResults(); } });
 /** With tooltips on, the tip text is written inside each box, on every screen. */
 const INLINE_SEL = '.tile, .choice, .stat, .kit-i, .clscard, .foes li, .abil li, .offer';
 function inlineTips(root: HTMLElement) {
@@ -576,7 +607,7 @@ function htmlTitle() {
     <div class="card">
       <h2>Your hero</h2>
       <div class="hero-row">${img(heroImg(), 'px big char')}
-        <label class="field"><span>Name</span><input id="name" maxlength="16" autocomplete="off" spellcheck="false"></label>
+        <label class="field"><span>Name</span><input id="name" maxlength="16" autocomplete="off" spellcheck="false"><em class="namewarn" id="namewarn"${badName(name) ? '' : ' hidden'}>Other players will see this name as Anonymous.</em></label>
       </div>
       ${statGrid(heroStats(d, run.owned).stats, undefined, true, plain)}
       <p class="mute small">Your stats with your class. The class's changes are in brackets. Green is above a standard hero, yellow is about standard, orange is a little below and red is well below. Hover any stat for what it does.</p>
@@ -1291,7 +1322,7 @@ function finish() {
   const ranked = !store.board().some(e => e.ranked);
   lastAt = Date.now();
   lastFinal = finalScore(run);
-  const e: Entry = { name, date: DATE, cls: run.cls, score: lastFinal.total, rooms: run.room, dead: run.dead, killer: run.killer, stages: run.stages, choices: run.choices, at: lastAt, ranked };
+  const e: Entry = { name: cleanName(name), date: DATE, cls: run.cls, score: lastFinal.total, rooms: run.room, dead: run.dead, killer: run.killer, stages: run.stages, choices: run.choices, at: lastAt, ranked };
   store.save(e);
   if (ranked) submitShared(e);
   mode = 'end'; render();
@@ -1319,7 +1350,7 @@ function htmlEnd() {
     ${isRandom() ? `<div class="card"><h2>Random delve</h2><p>Random delves are practice: they are not ranked and stay off the board.</p>
       <p class="mute small">This dungeon: ${h(run.day.cls.name)} hero, ${h(run.day.bossName)} (${h(run.day.boss.name)}) in room ${DAILY_ROOMS}.</p>
       <button class="primary" data-act="random">Another random delve</button>` : `<div class="card"><h2>${sharedState === 'ok' ? "Today's board" : "Today's runs (this browser)"}${sharedState === 'loading' ? ' <span class="mute small">loading…</span>' : ''}</h2>
-      <label class="infbox"><input type="checkbox" data-act="infboard" ${showInfinite ? 'checked' : ''}> Show infinite-mode scores</label><label class="infbox"><input type="checkbox" data-act="hideprac" ${hidePractice ? 'checked' : ''}> Hide my practice runs</label>
+      ${boardToggles()}
       ${boardRows(board, 12)}
       ${top ? `<button class="primary" data-act="watch">Watch top run (${h(top.name)})</button>` : ''}
     `}</div>
@@ -1332,11 +1363,11 @@ function shareText() {
     i < run.room ? (i + 1) % DAILY_ROOMS === 0 ? '👑' : ch[i] === 'loot' ? '📜' : ch[i] === 'purse' ? '🪙' : ch[i] === 'heal' ? '❤️' : '⭐' : i === run.room && run.dead ? '💀' : '⬛').join('');
   const link = location.protocol.startsWith('http') ? location.origin + location.pathname + (isRandom() ? `?date=${run.day.date}` : '') : 'dunge.io';
   const cleared = Math.max(0, run.room);
-  return `dunge.io · ${isRandom() ? `random delve (${run.day.date})` : DATE}\n${name} the ${run.day.cls.name}: ${cleared} room${cleared === 1 ? '' : 's'} cleared · ${lastFinal.total.toLocaleString()} pts\n${path}\n${link}`;
+  return `dunge.io · ${isRandom() ? `random delve (${run.day.date})` : DATE}\n${cleanName(name)} the ${run.day.cls.name}: ${cleared} room${cleared === 1 ? '' : 's'} cleared · ${lastFinal.total.toLocaleString()} pts\n${path}\n${link}`;
 }
 /** The finished run as a board entry, for its replay file (random delves aren't on the board). */
 function runEntry(): Entry {
-  return { name, date: run.day.date, cls: run.cls, score: lastFinal.total, rooms: run.room, dead: run.dead, killer: run.killer, stages: run.stages, choices: run.choices, at: lastAt, ranked: false };
+  return { name: cleanName(name), date: run.day.date, cls: run.cls, score: lastFinal.total, rooms: run.room, dead: run.dead, killer: run.killer, stages: run.stages, choices: run.choices, at: lastAt, ranked: false };
 }
 function copyShare() {
   const out = document.getElementById('copied');
@@ -1361,7 +1392,8 @@ function act(a: string) {
   else if (k === 'rise') { if (mode === 'rise' && rise(run)) { sfx('level'); mode = 'shop'; say = 'Back already? I kept your seat warm.'; cursor = 0; hover = ''; writeSave(); render(); window.scrollTo(0, 0); } }
   else if (k === 'resume') resumeSave();
   else if (k === 'infboard') { showInfinite = !showInfinite; render(); }
-  else if (k === 'hideprac') { hidePractice = !hidePractice; ls.set('dungeio:hidePractice', hidePractice ? '1' : '0'); render(); }
+  else if (k === 'hideprac') { hidePractice = !hidePractice; render(); }
+  else if (k === 'others') { showOthers = !showOthers; render(); }
   else if (k === 'new') preview(DATE);
   else if (k === 'home') goHome();
   else if (k === 'menu') { token++; watching = null; rlOpen(false); infinite = false; mode = 'menu'; render(); window.scrollTo(0, 0); }
@@ -1374,7 +1406,7 @@ function act(a: string) {
   else if (k === 'sel') { const e = boardEntries()[+v]; if (e) { picked = e; const was = mode; mode = 'board'; render(); if (was !== 'board') window.scrollTo(0, 0); } }
   else if (k === 'watchsel') { const b = boardEntries(); const e = (picked && b.find(x => x.at === picked!.at && x.score === picked!.score)) || myDaily() || b[0]; if (e) watch(e); }
   else if (k === 'board') { replayMsg = ''; mode = 'board'; render(); window.scrollTo(0, 0); }
-  else if (k === 'upload') (document.getElementById('rfile') as HTMLInputElement | null)?.click();
+  else if (k === 'upload') replayPicker.click();
   else if (k === 'dlsel' || k === 'savesel') { const b = boardEntries(); const e = (picked && b.find(x => x.at === picked!.at && x.score === picked!.score)) || myDaily() || b[0];
     if (e) { if (k === 'dlsel') downloadReplay(e); else { library.add(encodeReplay(e)); replayMsg = `Saved ${e.name}'s run in this browser.`; render(); } } }
   else if (k === 'libw') { const e = library.entries()[+v]; if (e) watch(e); }
@@ -1527,8 +1559,7 @@ ui.addEventListener('mouseover', e => {
   const o = (e.target as HTMLElement).closest('[data-hover],[data-mod]') as HTMLElement | null;
   markCombos(o ? (o.dataset.hover ?? o.dataset.mod!) : '');
 });
-ui.addEventListener('change', e => { const t = e.target as HTMLInputElement; if (t.id === 'rfile' && t.files?.[0]) loadReplayFile(t.files[0]); });
-ui.addEventListener('input', e => { if ((e.target as HTMLElement).id === 'name') { name = (e.target as HTMLInputElement).value; const t = name.trim().slice(0, 16); if (t) store.name = t; } });
+ui.addEventListener('input', e => { if ((e.target as HTMLElement).id === 'name') { name = (e.target as HTMLInputElement).value; const w = document.getElementById('namewarn'); if (w) w.hidden = !badName(name); const t = name.trim().slice(0, 16); if (t) store.name = t; } });
 
 document.addEventListener('keydown', e => {
   if (e.metaKey || e.ctrlKey || e.altKey) return;

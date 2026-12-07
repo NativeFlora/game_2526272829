@@ -3,7 +3,7 @@ name: Deploy board Worker
 on:
   push:
     branches: [main]
-    paths: ['worker/**', '.github/workflows/worker.yml']
+    paths: ['worker/**', 'src/names.ts', 'package-lock.json', '.github/workflows/worker.yml']
   workflow_dispatch:
 
 jobs:
@@ -16,6 +16,8 @@ jobs:
         run: echo "::notice::CLOUDFLARE_API_TOKEN not set, skipping Worker deploy"
       - if: env.HAS_TOKEN == 'true'
         uses: actions/checkout@v4
+      - if: env.HAS_TOKEN == 'true'
+        run: npm ci # the Worker bundles src/names.ts and its obscenity dependency from the repo root
       - if: env.HAS_TOKEN == 'true'
         uses: cloudflare/wrangler-action@v3
         with:

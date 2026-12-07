@@ -10,7 +10,8 @@
     "classes": "esbuild scripts/classes.ts --bundle --platform=node --outfile=/tmp/cls.js --log-level=warning && node /tmp/cls.js",
     "skilled": "esbuild scripts/skilled.ts --bundle --platform=node --outfile=/tmp/sk.js --log-level=warning && node /tmp/sk.js",
     "infinite": "esbuild scripts/infinite.ts --bundle --platform=node --outfile=/tmp/inf.js --log-level=warning && node /tmp/inf.js",
-    "value": "esbuild scripts/value.ts --bundle --platform=node --outfile=/tmp/val.js --log-level=warning && node /tmp/val.js"
+    "value": "esbuild scripts/value.ts --bundle --platform=node --outfile=/tmp/val.js --log-level=warning && node /tmp/val.js",
+    "winrate": "esbuild scripts/winrate.ts --bundle --platform=node --outfile=/tmp/wr.js --log-level=warning && node /tmp/wr.js"
   },
   "keywords": [],
   "author": "",
@@ -19,5 +20,8 @@
     "@types/node": "^26.6.11",
     "esbuild": "^0.28.2",
     "typescript": "^7.0.2"
+  },
+  "dependencies": {
+    "obscenity": "^0.4.6"
   }
 }
