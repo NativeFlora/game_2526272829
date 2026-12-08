@@ -361,7 +361,9 @@ const STATUSES: Status[] = ['burn', 'chill', 'shock', 'poison', 'bleed', 'wet', 
 const CAP: Record<Status, number> = { burn: 40, chill: 9, shock: 10, poison: 30, bleed: 30, wet: 9, oil: 9, mark: 10, confuse: 5, tracked: 1 };
 type FoeSt = Record<Status, number> & { frozen: number; blind: number; guard: number };
 
-export function fight(run: Run, record = true): { events: Ev[]; foes: Foe[] } {
+/** opts (vs duels and their probes only): fight these foes instead of the room's, for at most maxRounds rounds. */
+export interface FightOpts { foes?: Foe[]; maxRounds?: number; intro?: string }
+export function fight(run: Run, record = true, opts: FightOpts = {}): { events: Ev[]; foes: Foe[]; rounds: number; dealt: number; timedOut: boolean; hpEnd: number } {
   const n = run.room + 1;
   const { stats: s, flags, fx, spec } = heroStats(run.day, run.owned);
   const smiteCost = SMITE_MP * levelOf(run);
@@ -370,7 +372,7 @@ export function fight(run: Run, record = true): { events: Ev[]; foes: Foe[] } {
   const allies: Ally[] = [];
   if (run.pending || run.dead) throw new Error('fight: pick a reward first');
   const events: Ev[] = [];
-  const foes = roomFoes(run.day, n);
+  const foes = opts.foes ? opts.foes.map(f => ({ ...f, abil: [...f.abil] })) : roomFoes(run.day, n);
   const start = record ? foes.map(f => ({ ...f })) : foes;
   const S: FoeSt[] = foes.map(() => ({ burn: 0, chill: 0, shock: 0, poison: 0, bleed: 0, wet: 0, oil: 0, mark: 0, confuse: 0, tracked: 0, frozen: 0, blind: 0, guard: 0 }));
   let hp = s.maxHp - run.lost, mp = Math.max(0, s.maxMp - run.mpLost), barrier = 0, poison = 0;
@@ -420,7 +422,7 @@ export function fight(run: Run, record = true): { events: Ev[]; foes: Foe[] } {
       events.push(e);
     }
     : () => {};
-  if (record) ev('room', foes[0].boss ? `Room ${n}. ${foes[0].name} the ${bossType(foes[0])} blocks your path!` : `Room ${n}. ${cap(list(foes.map(f => f.name)))} attack${foes.length > 1 ? '' : 's'}!`);
+  if (record) ev('room', opts.intro ? opts.intro : foes[0].boss ? `Room ${n}. ${foes[0].name} the ${bossType(foes[0])} blocks your path!` : `Room ${n}. ${cap(list(foes.map(f => f.name)))} attack${foes.length > 1 ? '' : 's'}!`);
 
   const cls = run.day.cls.id;
   const sp = (x: Spec) => spec.has(x);
@@ -444,7 +446,9 @@ export function fight(run: Run, record = true): { events: Ev[]; foes: Foe[] } {
   let siphon = 0;
   let casting = 0; // > 0 while a spell resolves (Overcharge, Wild Magic)
   const dmgMul = sp('glass') ? 1.6 : 1;
+  let dmgOut = 0; // all damage the hero side did (vs probes measure a build's offence with it)
   const dealt = (f: Foe, d: number) => {
+    dmgOut += Math.max(0, Math.min(d, f.hp));
     f.hp -= d;
     if (cls === 'warlock' && d > 0) siphon += d * 0.15;
   };
@@ -1022,7 +1026,8 @@ export function fight(run: Run, record = true): { events: Ev[]; foes: Foe[] } {
   const first = flags.has('firstStrike');
   let hg = first ? 100 : 0; // Always act first: a free opening action
   let rounds = 0;
-  while (hp > 0 && alive() > 0 && rounds++ < MAX_TICKS) {
+  const maxRounds = opts.maxRounds ?? MAX_TICKS;
+  while (hp > 0 && alive() > 0 && rounds++ < maxRounds) {
     const me = s.spd - H.chill; // Chill: -1 SPD per stack
     hg += 100;
     const q: { who: number; t: number; spd: number }[] = [];
@@ -1044,6 +1049,7 @@ export function fight(run: Run, record = true): { events: Ev[]; foes: Foe[] } {
   }
 
   run.pts.hurt -= taken * SCORE.hurt;
+  const timedOut = hp > 0 && alive() > 0, hpEnd = Math.max(0, Math.round(hp));
   if (hp <= 0 || alive() > 0) {
     const fi = foes.findIndex(f => f.hp > 0);
     run.killer = fi >= 0 ? the(foes[fi]) : 'exhaustion';
@@ -1062,7 +1068,7 @@ export function fight(run: Run, record = true): { events: Ev[]; foes: Foe[] } {
   const base = heroStats(run.day, run.owned).stats; // battle buffs end with the battle
   run.lost = Math.round(base.maxHp - Math.min(hp, base.maxHp));
   run.mpLost = Math.round(base.maxMp - Math.min(mp, base.maxMp));
-  return { events, foes: start };
+  return { events, foes: start, rounds: Math.min(rounds, maxRounds), dealt: dmgOut, timedOut, hpEnd };
 }
 const HERO_COND: Record<HeroCond, string> = { bleed: 'Bleeding', mark: 'Marked', burn: 'Burning', chill: 'Chilled', poison: 'Poisoned', tracked: 'Tracked', shock: 'Shocked' };
 const STATUS_LABEL: Record<Status, string> = { burn: 'Burn', chill: 'Chill', shock: 'Shock', poison: 'Poison', bleed: 'Bleed', wet: 'Wet', oil: 'Oil', mark: 'Mark', confuse: 'Confusion', tracked: 'Tracked' };

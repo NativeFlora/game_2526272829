@@ -811,6 +811,16 @@ body.names .d-desc, body.names .combos, body.names .offer .small, body.names .ch
 .kw.lk:hover, .kw.lk:focus-visible { text-decoration-style: solid; outline: none; filter: brightness(1.25); }
 .alm-row.flash, .rx.flash { animation: almflash 1.4s ease-out; }
 @keyframes almflash { 0%, 30% { background: color-mix(in srgb, var(--gold) 35%, transparent); box-shadow: 0 0 0 2px var(--gold); } 100% { background: transparent; box-shadow: 0 0 0 0 transparent; } }
+/* vs */
+.vsbar { font: 400 12px Silkscreen, monospace; letter-spacing: 1px; color: #f2e8d4; background: #2a1a0e; border: 2px solid #6b4a2a; padding: 6px 10px; margin: 0 auto 12px; max-width: 980px; text-align: center; }
+.vsbar b { color: #ffd87a; }
+.vs-off { color: #ff8a6a; }
+.vs-code { font: 400 56px Silkscreen, monospace; letter-spacing: 10px; color: #ffd87a; text-shadow: 4px 4px 0 #2a1a0e; margin: 8px 0 12px; user-select: all; }
+.vs-code-in { font: 400 24px Silkscreen, monospace !important; letter-spacing: 6px; width: 9em; text-align: center; }
+.vs-err { color: #ff8a6a; }
+.vs-q { width: 64px; height: 64px; display: grid; place-items: center; font: 400 40px Silkscreen, monospace; color: #9a8a74; }
+img.champ { scale: -1 1; } /* the other hero faces you; 'scale' leaves the arena's own transforms alone */
+body.lite .vs-keep.vs-keep.vs-keep.vs-keep, body.names .vs-keep.vs-keep.vs-keep.vs-keep { display: block !important; }
 </style>
 </head>
 <body>

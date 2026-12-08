@@ -39,11 +39,21 @@ npm run calibrate -- check 2027-06-01 2027-07-30   # share of unseen days with a
 | `src/synergy.ts` | Which mods combo (shared statuses, reactions, keystones) |
 | `src/shapes.ts`, `src/chibi.ts` | Pixel masks for new items/skills and chibi characters |
 | `src/sim.ts` | Pure deterministic sim (`newRun`, `buy`, `sell`, `fight`, `replay`); will be shared with the leaderboard server for re-verification |
+| `src/duel.ts`, `src/vsnet.ts` | Vs mode: the duel and the live match link (see Vs mode below) |
 | `src/folk.ts` | Hero, NPC and monster sprites: side-facing pixel folk built from body, headgear, gear and weapon layers, outlined and 3-tone shaded; beasts have their own masks |
 | `src/npc.ts` | The 30 NPCs, their offers, hidden boons, and the last shop |
 | `src/difficulty.ts` | One generated difficulty curve shared by every day (no per-day tuning or solving). It is calibrated on a pooled sample of random builds from many days: rooms 1-4 each kill ~29% (~75% total), the boss keeps its toughness and its damage is set so ~4% of all random builds win. Winnability comes from the average strength of the content, checked on unseen days with `calibrate check` |
 | `src/sprites.ts` | Pixel sprites with voxel shading for all 40 items and 40 skills (12x12 masks + palettes, drawn to canvas), plus minimalist class and monster sprites |
 | `src/main.ts` | HTML screens (title, shop, reward choice, sprite battle scene, victory, results, replay) and input |
+
+## Vs mode (live)
+
+Menu > Vs. **Host a match** gets a 6-digit code; a friend enters it under **Challenge** and the match starts for both at once. Both play the same random past day (same three classes on offer, same shop, rooms, strangers and rewards), each sees the other's progress live, and after room 4 they duel each other instead of the boss.
+
+- `worker/src/match.ts`: one Durable Object per code, holding both players' WebSockets (hibernation API). It only relays class, progress and build. Unanswered codes expire after 15 minutes; a player who drops mid-match has 90 seconds to come back (the client reconnects by itself, and a page reload rejoins with the run rebuilt from its moves) or forfeits; leaving before the duel forfeits.
+- `src/duel.ts`: the duel, pure and deterministic, so both browsers compute the same result from the two builds. Each hero, with its whole kit, fights the other hero's *champion*: one foe with their HP, DEF, RES and SPD, a blow as strong as their build's measured damage per turn (spells, DoTs and reactions included), and HP scaled by their measured toughness (evade, barrier, healing). `DUEL_PACE` (5) stretches the fight to ~13 rounds so it isn't decided by who moves first. Win your bout while they lose theirs; both win: faster kill, then more HP left; both lose: who lasted longer, then more damage. Dying in rooms 1-4 loses unless the other falls too (further room wins).
+- `npm run vs` pairs random builds that reach the duel on many days and prints class win rates, verdict mix and a sides-swapped symmetry check.
+- `src/vsnet.ts`: the client link (`BOARD_API` from the build is the server).
 
 ## Battle effects
 

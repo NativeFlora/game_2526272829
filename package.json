@@ -11,6 +11,7 @@
     "skilled": "esbuild scripts/skilled.ts --bundle --platform=node --outfile=/tmp/sk.js --log-level=warning && node /tmp/sk.js",
     "infinite": "esbuild scripts/infinite.ts --bundle --platform=node --outfile=/tmp/inf.js --log-level=warning && node /tmp/inf.js",
     "value": "esbuild scripts/value.ts --bundle --platform=node --outfile=/tmp/val.js --log-level=warning && node /tmp/val.js",
+    "vs": "esbuild scripts/vs.ts --bundle --platform=node --outfile=/tmp/vs.js --log-level=warning && node /tmp/vs.js",
     "winrate": "esbuild scripts/winrate.ts --bundle --platform=node --outfile=/tmp/wr.js --log-level=warning && node /tmp/wr.js"
   },
   "keywords": [],
