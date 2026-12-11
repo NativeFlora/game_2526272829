@@ -396,8 +396,10 @@ body.notips [data-tip]:hover::after { display: none !important; }
 /* class choice */
 .classes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
 @media (max-width: 720px) { .classes { grid-template-columns: minmax(0, 1fr); } }
-.clscard { display: grid; justify-items: center; gap: 4px; text-align: center; padding: 14px 12px; border-radius: 20px; background: var(--well); }
+.clscard { display: grid; justify-items: center; align-content: start; gap: 4px; text-align: center; padding: 14px 12px; border-radius: 20px; background: var(--well); }
 .clscard b { font-family: Fredoka, sans-serif; font-size: 20px; color: var(--cc); } .clscard .ab { font-weight: 800; }
+.clscard .abl { list-style: none; margin: 2px 0 0; padding: 0; text-align: left; font-size: 15px; line-height: 1.35; justify-self: stretch; }
+.clscard .abl li { padding-left: 14px; text-indent: -14px; } .clscard .abl li::before { content: '- '; color: var(--cc); }
 .clscard.on { border-color: var(--cc); background: color-mix(in srgb, var(--cc) 18%, var(--well)); box-shadow: 0 0 0 2px var(--cc) inset, 0 4px 0 var(--shadow), 0 0 24px color-mix(in srgb, var(--cc) 40%, transparent); }
 /* npc */
 .npc-head { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 16px; align-items: center; margin-bottom: 14px; }
@@ -795,7 +797,7 @@ svg.fx polyline { fill: none; stroke-linecap: square; stroke-linejoin: miter; }
 
 /* keywords that open their almanac entry */
 .kw.lk { cursor: pointer; text-decoration: underline dotted color-mix(in srgb, var(--kc) 70%, transparent); text-underline-offset: 3px; text-decoration-thickness: 1px; }
-body.names .d-desc, body.names .combos, body.names .offer .small, body.names .choice p, body.names .choice small, body.names .clscard .ab + .mute, body.names .alm-cta { display: none !important; }
+body.names .d-desc, body.names .combos, body.names .offer .small, body.names .choice p, body.names .choice small, body.names .clscard .abl, body.names .alm-cta { display: none !important; }
 .kw.lk:hover, .kw.lk:focus-visible { text-decoration-style: solid; outline: none; filter: brightness(1.25); }
 .alm-row.flash, .rx.flash { animation: almflash 1.4s ease-out; }
 @keyframes almflash { 0%, 30% { background: color-mix(in srgb, var(--gold) 35%, transparent); box-shadow: 0 0 0 2px var(--gold); } 100% { background: transparent; box-shadow: 0 0 0 0 transparent; } }

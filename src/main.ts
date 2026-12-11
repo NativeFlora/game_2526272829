@@ -423,7 +423,7 @@ function inlineTips(root: HTMLElement) {
   if (document.body.classList.contains('notips')) return;
   document.body.classList.add('tipsin');
   root.querySelectorAll<HTMLElement>(INLINE_SEL).forEach(el => {
-    if (el.closest('.hud') || el.querySelector('.tipin')) return;
+    if (el.closest('.hud') || el.querySelector('.tipin') || el.matches('.clscard')) return; // class cards list their ability lines already
     const lines = (el.dataset.tip ?? '').split('\n');
     const body = (lines.length > 1 ? lines.slice(1) : lines).filter(l => l && !/^(No combos|Costs |You own|Usually |Worth )/.test(l));
     if (el.matches('.kit-i') && lines.length > 1) body[0] = `${lines[0].replace(/ \(.*\)$/, '')}: ${body[0]}`;
@@ -519,10 +519,13 @@ const meter = (label: string, v: number, max: number, cls: string) =>
   `<div class="meter ${cls}"><span>${label}</span><div class="bar"><i style="width:${Math.max(0, Math.min(100, (v / Math.max(1, max)) * 100))}%"></i></div><b>${v}/${max}</b></div>`;
 
 // ---------- title ----------
+/** A class ability, one effect per line: its description split at each sentence. */
+const abilityLines = (c: HeroClass) => c.desc.split(/(?<=\.)\s+/);
+const abilityTip = (c: HeroClass) => `${c.ability}.\n${abilityLines(c).map(l => `- ${l}`).join('\n')}`;
 function classCard(c: HeroClass) {
   const on = run.day.cls.id === c.id;
-  return `<button class="clscard ${on ? 'on' : ''}" style="--cc:${c.color}" data-act="cls:${c.id}" data-tip="${h(`${c.ability}: ${c.desc}`)}">
-    ${img(classSprite(c.id, c.color), 'px big char')}<b>${h(c.name)}</b><span class="ab">${h(c.ability)}</span><span class="mute small">${paintText(c.desc)}</span></button>`;
+  return `<button class="clscard ${on ? 'on' : ''}" style="--cc:${c.color}" data-act="cls:${c.id}" data-tip="${h(abilityTip(c))}">
+    ${img(classSprite(c.id, c.color), 'px big char')}<b>${h(c.name)}</b><span class="ab">${h(c.ability)}.</span><ul class="abl">${abilityLines(c).map(l => `<li>${paintText(l)}</li>`).join('')}</ul></button>`;
 }
 // ---------- home: a full-screen field above the game; Delve pans down into it ----------
 const homeEl = document.getElementById('home')!;
@@ -776,7 +779,7 @@ function htmlShop() {
     ${legend()}
   </section>
   <section class="cols">
-    <div class="card"><h2>Build</h2>${myStats()}<div class="chips"><span class="chip cls-chip" data-tip="${h(run.day.cls.desc)}">${h(run.day.cls.ability)}</span>${extras(s, run)}</div>${rotationHtml()}</div>
+    <div class="card"><h2>Build</h2>${myStats()}<div class="chips"><span class="chip cls-chip" data-tip="${h(abilityTip(run.day.cls))}">${h(run.day.cls.ability)}</span>${extras(s, run)}</div>${rotationHtml()}</div>
     <div class="card next ${boss ? 'boss' : ''}">
       <h2>${next > DAILY_ROOMS ? `Room ${next} (infinite)` : `Room ${next} of ${DAILY_ROOMS}`}</h2>
       ${foeList(nf)}
@@ -838,7 +841,7 @@ function htmlNpc() {
     <p class="mute small">Each offer once. Unspent gold breaks score ties; unspent xp scores nothing.</p>
   </section>
   <section class="cols">
-    <div class="card"><h2>Build</h2>${myStats()}<div class="chips"><span class="chip cls-chip" data-tip="${h(run.day.cls.desc)}">${h(run.day.cls.ability)}</span>${extras(s, run)}</div>${rotationHtml()}</div>
+    <div class="card"><h2>Build</h2>${myStats()}<div class="chips"><span class="chip cls-chip" data-tip="${h(abilityTip(run.day.cls))}">${h(run.day.cls.ability)}</span>${extras(s, run)}</div>${rotationHtml()}</div>
     <div class="card next ${boss ? 'boss' : ''}">
       ${inVs() && next === DUEL_ROOM ? `<h2>The duel</h2><p class="vs-keep">${h(vsOpp().name)} waits at the end of the corridor. Your build locks in when you step forward; the duel starts once you're both there.</p>
       <button class="primary" data-act="fight">Face ${h(vsOpp().name)}</button>` : `<h2>${next > DAILY_ROOMS ? `Room ${next} (infinite)` : `Room ${next} of ${DAILY_ROOMS}`}</h2>
@@ -879,7 +882,7 @@ function htmlChoice() {
     ${card('heal', 2, img(itemSprite('potion'), 'px big'), 'Heal to full + barrier', `${hpOf(run) >= maxHp ? 'Already at full HP, but' : `Recover all ${maxHp - hpOf(run)} missing HP, and`} start the next fight with ${Math.round(maxHp / 2)} barrier.`, `HP ${hpOf(run)}/${maxHp} → ${maxHp}/${maxHp} · barrier ${Math.round(maxHp / 2)}`)}
   </section>
   <p class="mute small center">Rest restores ${heroStats(run.day, run.owned).stats.rest} HP after each room; MP refills fully.</p>
-  <section class="card"><h2>Your stats</h2>${myStats()}<div class="chips"><span class="chip cls-chip" data-tip="${h(run.day.cls.desc)}">${h(run.day.cls.ability)}</span>${extras(heroStats(run.day, run.owned).stats, run)}</div>${rotationHtml()}</section>`;
+  <section class="card"><h2>Your stats</h2>${myStats()}<div class="chips"><span class="chip cls-chip" data-tip="${h(abilityTip(run.day.cls))}">${h(run.day.cls.ability)}</span>${extras(heroStats(run.day, run.owned).stats, run)}</div>${rotationHtml()}</section>`;
 }
 function htmlBossReward(loot: Mod, p: { gold: number; xp: number }, maxHp: number) {
   const tile = (pic: string, title: string, body: string, tip: string) => `<div class="choice all" data-tip="${h(tip)}">${pic}<h3>${title}</h3><p>${body}</p></div>`;
@@ -892,7 +895,7 @@ function htmlBossReward(loot: Mod, p: { gold: number; xp: number }, maxHp: numbe
     ${tile(img(itemSprite('potion'), 'px big'), 'Heal to full + barrier', `HP ${hpOf(run)} → ${maxHp}, barrier ${Math.round(maxHp / 2)} next fight`, `Heal to full\nHP ${hpOf(run)}/${maxHp} → ${maxHp}/${maxHp}, and ${Math.round(maxHp / 2)} barrier at the start of the next fight.`)}
   </section>
   <section class="btns center"><button class="primary" data-act="choose:all">Take all three</button></section>
-  <section class="card"><h2>Your stats</h2>${myStats()}<div class="chips"><span class="chip cls-chip" data-tip="${h(run.day.cls.desc)}">${h(run.day.cls.ability)}</span>${extras(heroStats(run.day, run.owned).stats, run)}</div>${rotationHtml()}</section>`;
+  <section class="card"><h2>Your stats</h2>${myStats()}<div class="chips"><span class="chip cls-chip" data-tip="${h(abilityTip(run.day.cls))}">${h(run.day.cls.ability)}</span>${extras(heroStats(run.day, run.owned).stats, run)}</div>${rotationHtml()}</section>`;
 }
 function foeList(nf: ReturnType<typeof roomFoes>) {
   return `<ul class="foes">${nf.map(f => `<li data-tip="${h(`${f.hp} HP, ${f.atk} ATK, ${f.def} DEF${f.mag ? `, ${f.mag} MAG` : ''}, ${f.spd} SPD. ` + (f.abil.map(a => ABILITY_TIP[a]).join(' ') || (f.elite ? '' : 'No special abilities.')) + (f.elite ? ` Elite: hits leave you ${eliteWord(f.elite)}.` : ''))}"><span class="fi">${img(monsterSprite(f.kind), 'px sm char')}<b>${h(f.name)}</b></span><span>${f.hp} hp · ${f.atk} atk · ${f.def} def${f.mag ? ` · ${f.mag} mag` : ''} · ${f.spd} spd${f.abil.length ? ` · ${f.abil.map(a => ABILITY_DESC[a]).join(', ')}` : ''}${f.elite ? ` · <span class="kw" style="--kc:${STATUS_INFO[f.elite[0]].color}">elite: ${eliteWord(f.elite)}</span>` : ''}</span></li>`).join('')}</ul>`;
