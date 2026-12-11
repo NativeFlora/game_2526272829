@@ -3,7 +3,7 @@
 import { day, newRun, randomShopper, randomNpc, randomChoice, fight, choose, rise, Run } from '../src/sim';
 import { CLASSES } from '../src/data';
 import { mulberry32 } from '../src/rng';
-import { duel, DUEL_ROOM, VsSide, probe } from '../src/duel';
+import { duel, DUEL_ROOM, VsSide } from '../src/duel';
 
 const DAYS = +(process.env.DAYS ?? 20), PAIRS = +(process.env.PAIRS ?? 60);
 const dates = Array.from({ length: DAYS }, (_, k) => new Date(Date.UTC(2025, 2, 3 + k * 11)).toISOString().slice(0, 10));

@@ -31,10 +31,6 @@ export const procs = (rating: number, k: number) => {
   const c = counter(rating);
   return c === 0 ? false : c > 0 ? k % c === 0 : k % (1 - c) !== 0;
 };
-export const counterText = (rating: number) => {
-  const c = counter(rating);
-  return c === 0 ? 'never' : c > 0 ? `every ${c}${c === 2 ? 'nd' : c === 3 ? 'rd' : 'th'}` : `${-c} in a row, then 1 miss`;
-};
 
 export type Spell = string;
 export type Flag = 'powerStrike' | 'secondWind' | 'firstStrike' | 'lastStand' | 'ward' | `sp:${string}`;
@@ -170,7 +166,7 @@ CLASSES.push(
     { fx: [on('start', ca.st('oil', 4, 'all')), { on: 'turn', do: [ca.dmg('mag', 0.8, 'lowest', true)], say: 'Your flask splashes' }], spec: ['alchemy'] }),
   cl('shaman', 'Shaman', 'Storm Totem', 'Attacks drain: +0.2x MAG magic damage, heal 0.15x MAG. Each turn: Shock 1 on all. Your Shock is 2x as strong.', '#4a8a9a', { res: 2, maxMp: 5, mag: 3, maxHp: 28, def: 0, atk: -3 },
     { fx: [on('hit', ca.dmg('mag', T.shamanHit, 'target', true), ca.heal('mag', T.shamanHeal)), on('turn', ca.st('shock', 1, 'all'))] }),
-  cl('samurai', 'Samurai', 'Iaijutsu', 'Always strike first. Crit +2.', '#b04a3a', { atk: 4, crit: 2, def: 1, mag: -2, maxHp: 10 }, { flags: ['firstStrike'] }),
+  cl('samurai', 'Samurai', 'Iaijutsu', 'Always strike first.', '#b04a3a', { atk: 4, crit: 2, def: 1, mag: -2, maxHp: 10 }, { flags: ['firstStrike'] }),
   cl('gladiator', 'Gladiator', 'Crowd Pleaser', 'On kill: +4 ATK this battle, +4 gold.', '#c8902a', { atk: 4, maxHp: 18, def: 2, mag: -2 },
     { fx: [on('kill', ca.buff('atk', 4), ca.gold(4))] }),
   cl('witch', 'Witch', 'Hex Brew', 'Attacks Poison 1. Spells add Mark 1 and Poison 2. On kill: Mark 1 on all.', '#6a4a7a', { mag: 7, maxMp: 14, maxHp: -12, def: -2 },
@@ -187,7 +183,7 @@ CLASSES.push(
     { flags: ['lastStand'] }),
   cl('fallen', 'Fallen Angel', 'Broken Halo', 'Battle start: Burn equal to MAG on all foes and you. Burn on you becomes barrier.', '#5a5a6a', { mag: 5, res: 3, maxHp: -2, def: -1 },
     { spec: ['fallen'] }),
-  cl('goblin', 'Goblin Deserter', 'Cut and Run', 'Evade +3. Each evade: stab for 0.8x ATK, +2 gold.', '#7a9a3a', { evade: 4, spd: 3, maxHp: -8, atk: -1 },
+  cl('goblin', 'Goblin Deserter', 'Cut and Run', 'Each evade: stab for 0.8x ATK, +2 gold.', '#7a9a3a', { evade: 4, spd: 3, maxHp: -8, atk: -1 },
     { fx: [on('evade', ca.dmg('atk', 0.8), ca.gold(2))], skin: '#8ab04a' }),
   cl('plague', 'Plague Doctor', 'Miasma', 'Each turn: Poison 1 on all. Fallen foes spread their statuses.', '#4a4a3a', { res: 8, maxHp: 26, atk: -3 },
     { fx: [on('turn', ca.st('poison', 1, 'all'))], spec: ['contagion'] }),
@@ -195,13 +191,13 @@ CLASSES.push(
     { fx: [on('turn', ca.buff('atk', 2), ca.buff('def', 1))] }),
   cl('vampire', 'Vampire', 'Blood Thirst', '25% lifesteal. Hits Bleed 1. On kill: heal 15% max HP, +3 ATK this battle.', '#8a2a3a', { lifesteal: 0.25, maxHp: 8, atk: 2, res: -1 },
     { fx: [on('hit', ca.st('bleed', 1)), on('kill', ca.heal('maxHp', 0.15), ca.buff('atk', 3))], skin: '#e8dcd8' }),
-  cl('ghost', 'Ghost', 'Incorporeal', 'Evade +4, RES +4.', '#b8c8c8', { evade: 5, res: 8, maxHp: 4, atk: -1 }, { skin: '#d8e8e8' }),
-  cl('lich', 'Lich', 'Phylactery', 'Fragile. Once per run, on dying in rooms 1-5: restart at the first shop with your gear, levels, gold and xp. No new gold or xp; the last life scores.', '#6a8a7a', { maxHp: -16, atk: -2, mag: 2, res: 2, maxMp: 4 }, { skin: '#d8d0b8' }),
+  cl('ghost', 'Ghost', 'Incorporeal', 'Hard to hit and hard to hex: blows and spells slip through.', '#b8c8c8', { evade: 5, res: 8, maxHp: 4, atk: -1 }, { skin: '#d8e8e8' }),
+  cl('lich', 'Lich', 'Phylactery', 'Once per run, on dying in rooms 1-5: restart at the first shop with your gear, levels, gold and xp. No new gold or xp; the last life scores.', '#6a8a7a', { maxHp: -16, atk: -2, mag: 2, res: 2, maxMp: 4 }, { skin: '#d8d0b8' }),
   cl('merchant', 'Merchant', 'Deep Pockets', 'Your first starting-shop item is free. On kill: +2 gold.', '#b08a3a', { rest: 8, maxHp: 8 }, { free: 'items', fx: [on('kill', ca.gold(2))] }),
   cl('scholar', 'Scholar', 'Studious', 'Your first starting-shop skill or spell is free.', '#7a6a9a', { mag: 4, maxMp: 8, maxHp: 14, def: 1 }, { free: 'skills' }),
   cl('dragonborn', 'Dragonborn', 'Fire Breath', 'Every 2nd turn: fire breath on all foes, 1x ATK + Burn 3.', '#a84a2a', { maxHp: 8, atk: 4, def: 2, spd: -2 },
     { fx: [nth('turn', 2, ca.dmg('atk', 1, 'all'), ca.st('burn', 3, 'all'))], skin: '#c8784a' }),
-  cl('jester', 'Jester', 'Mayhem', 'Crit +2. Hits add Wet 2, Oil 2 or Shock 2 (changes each room).', '#c84a7a', { spd: 4, atk: 3, maxHp: 12, crit: 2, def: 1 }),
+  cl('jester', 'Jester', 'Mayhem', 'Hits add Wet 2, Oil 2 or Shock 2 (changes each room).', '#c84a7a', { spd: 4, atk: 3, maxHp: 12, crit: 2, def: 1 }),
 );
 
 
@@ -455,21 +451,9 @@ export const BOSSES: MonsterType[] = [
   { ch: 'F', name: 'fungus hive', hp: 150, atk: 8, def: 2, mag: 10, res: 4, spd: 4, abil: ['regen', 'summon', 'poison', 'spikes'], minRoom: 5, art: [] },
 ];
 
-export const HERO_ART = ['\\ @', ' \\|\\', '  / \\'];
-
 export const BOSS_NAMES = ['Grubnash', 'Morwick', 'Vexa', 'Throg', 'Skarn', 'Ilmenor', 'Belzug', 'Quorra', 'Haldrek', 'Nyx', 'Ozric', 'Fenwyth', 'Krull', 'Zebulon', 'Mardok', 'Ysolde'];
 export const BOSS_EPITHETS = ['the Cruel', 'the Unwashed', 'the Hungry', 'the Ancient', 'Bonegnawer', 'the Hollow', 'of the Deep', 'the Patient', 'Ironhide', 'the Mad', 'Gravecaller', 'the Gilded'];
 export const HERO_NAMES = ['Rodney', 'Brin', 'Tamsin', 'Oswin', 'Mira', 'Corvin', 'Elsbet', 'Garrick', 'Wren', 'Ulric', 'Isolde', 'Fennick',
   'Aldric', 'Bryony', 'Cade', 'Dagny', 'Edda', 'Fitz', 'Gwen', 'Hobb', 'Ivo', 'Juno', 'Kestrel', 'Lark', 'Maud', 'Nell', 'Orrin', 'Pell',
   'Quill', 'Rook', 'Sabine', 'Tobin', 'Ula', 'Vesna', 'Wystan', 'Yara', 'Zeke', 'Bram', 'Cora', 'Dunstan', 'Elowen', 'Hale', 'Merrin', 'Thorne'];
 
-// 3-char box icons for skills (items use their glyph)
-export const SKILL_ICON: Record<string, string> = {
-  tough: '<3', grit: '[+]', missile: '-*', precision: '.:.', manaflow: '~o~', brawler: '/+',
-  quick: '>>', meditate: '(o)', hide: '<3+', training: '/++', ironskin: '[#]', keen: '(*)',
-  arcane: '{o}', retaliate: '<|>', pstrike: '!!!', endure: '<3!', wall: '[=]', spellward: '{+}', deadly: '-*-',
-  regen: '+~', brace: '[|]', heal: '+o+', cleave: '\\_/', wind: '~~~', evade: '~)', frost: '*#*',
-  drain: 'v~', ambush: '!>', steady: '~+~', assassin: 'x_x', bolt: '-z-', berserk: '>:(', laststand: '|1|',
-  vamp: 'v^v', shield: '(O)', giant: 'ooo', fireball: '*@*', trance: '>*<',
-  ward: '(+)', phoenix: '^v^',
-};

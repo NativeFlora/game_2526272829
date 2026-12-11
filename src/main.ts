@@ -1,15 +1,15 @@
-import { REACT_COLOR, BOSS_HEX, CLASSES, Stats, SKILLS, spellMp, ABILITY_DESC, DAILY_ROOMS, HERO_NAMES, SPELLS, STATUS_INFO, REACTIONS, Status, HeroClass, ITEMS, SCORE, Mod, counterText, counter, THEMES, purse } from './data';
+import { REACT_COLOR, BOSS_HEX, CLASSES, Stats, SKILLS, spellMp, ABILITY_DESC, DAILY_ROOMS, HERO_NAMES, SPELLS, STATUS_INFO, REACTIONS, Status, HeroClass, ITEMS, SCORE, Mod, counter, THEMES, purse } from './data';
 import {
-  day as makeDay, newRun, buy, sell, fight, rotationOf, npcBuy, npcOf, withClass, choose, lootFor, lootOwned, finalScore, replay, heroStats, hpOf, mpOf, roomFoes, modById, levelUp, levelOf, nextLevelCost, canLevel, MAX_LEVEL, paceOf, costOf, resume, Save,
+  day as makeDay, newRun, buy, sell, fight, rotationOf, npcBuy, npcOf, withClass, choose, lootFor, lootOwned, finalScore, replay, heroStats, hpOf, mpOf, roomFoes, modById, levelUp, levelOf, nextLevelCost, canLevel, MAX_LEVEL, costOf, resume, Save,
   canRise, rise, stageOf, lifeStart, dailyCut,
   Run, Ev, Foe, Choice, Build,
 } from './sim';
-import { hashStr, utcDate } from './rng';
+import { utcDate } from './rng';
 import { badName, cleanName } from './names';
 import { synergy } from './synergy';
 import { MOD_ELEM, ELEM_COLOR } from './content';
 import { spellOf, itemSprite, skillSprite, coinSprite, starSprite, classSprite, monsterSprite, shapeSprite, kNpc } from './sprites';
-import { BOONS, boonIcon, levelText, Offer } from './npc';
+import { boonIcon, levelText, Offer } from './npc';
 import { boardDb, boardUid } from './board';
 import { duel as runDuel, Duel, DUEL_ROOM, champion, sideLine } from './duel';
 import { VsLink, VsState, VsDuelMsg, hostMatch, vsOnline } from './vsnet';
@@ -351,7 +351,6 @@ let view = { run, name };
 const shopMods = () => [...run.day.shop.items, ...run.day.shop.skills];
 const isItem = (m: Mod) => ITEMS.includes(m);
 const pct = (v: number) => `${Math.round(v * 100)}%`;
-const nth = (rating: number) => counterText(rating);
 const plus = (rating: number) => (rating > 0 ? `+${rating}` : '0');
 const h = (s: unknown) => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' } as Record<string, string>)[c]);
 /** Keyword colours: statuses (and their adjectives), reactions and stats, so the eye finds them in any description. */
@@ -441,8 +440,8 @@ const STAT_TIP: Record<string, string> = {
   ATK: 'Weapon damage.', DEF: 'Blocks physical.', MAG: 'Spell power.', RES: 'Blocks magic.',
   SPD: 'Turn order. Each 10 SPD ahead = an extra turn.', CRIT: 'Crit counter.', EVADE: 'Evade counter.', REST: 'HP back after each room.',
 };
-const countTip = (k: 'CRIT' | 'EVADE', rating: number) => {
-  const c = counter(rating), verb = k === 'CRIT' ? 'crit' : 'evade', what = k === 'CRIT' ? 'attacks' : 'blows';
+const countTip = (rating: number) => {
+  const c = counter(rating);
   return c === 0 ? `Never.` : c > 0 ? `Every ${c === 2 ? '2nd' : c === 3 ? '3rd' : `${c}th`}.` : `${-c} in a row, then 1 miss.`;
 };
 type StatSet = ReturnType<typeof heroStats>['stats'];
@@ -494,7 +493,7 @@ function statGrid(s: StatSet, base?: StatSet, graded = false, from?: StatSet) {
     const d = (s[key[k]] as number) - (from[key[k]] as number);
     return d ? ` <i class="tot ${d > 0 ? 'hi' : 'lo'}">(${d > 0 ? '+' : ''}${d})</i>` : '';
   };
-  return `<div class="stats${from ? ' withtot' : ''}">${cells.map(([k, v, c]) => `<div class="stat ${c}${up(k)}${gr(k)}" data-tip="${h(STAT_TIP[k] + (k === 'CRIT' || k === 'EVADE' ? ' ' + countTip(k, s[key[k]] as number) : ''))}"><span>${k}</span><b>${v}${totOf(k)}</b></div>`).join('')}</div>`;
+  return `<div class="stats${from ? ' withtot' : ''}">${cells.map(([k, v, c]) => `<div class="stat ${c}${up(k)}${gr(k)}" data-tip="${h(STAT_TIP[k] + (k === 'CRIT' || k === 'EVADE' ? ' ' + countTip(s[key[k]] as number) : ''))}"><span>${k}</span><b>${v}${totOf(k)}</b></div>`).join('')}</div>`;
 }
 function extras(s: ReturnType<typeof heroStats>['stats'], r: Run) {
   return [
@@ -522,9 +521,8 @@ const meter = (label: string, v: number, max: number, cls: string) =>
 // ---------- title ----------
 function classCard(c: HeroClass) {
   const on = run.day.cls.id === c.id;
-  const lean = Object.entries(c.stats).map(([k, v]) => `+${v} ${({ maxHp: 'HP', maxMp: 'MP', atk: 'ATK', def: 'DEF', mag: 'MAG', res: 'RES', spd: 'SPD', crit: 'CRIT', evade: 'EVADE', rest: 'REST' } as Record<string, string>)[k] ?? k}`).join(', ');
   return `<button class="clscard ${on ? 'on' : ''}" style="--cc:${c.color}" data-act="cls:${c.id}" data-tip="${h(`${c.ability}: ${c.desc}`)}">
-    ${img(classSprite(c.id, c.color), 'px big char')}<b>${h(c.name)}</b><span class="ab">${h(c.ability)}</span><span class="mute small">${paintText(c.desc)}</span><span class="lean">${h(lean)}</span></button>`;
+    ${img(classSprite(c.id, c.color), 'px big char')}<b>${h(c.name)}</b><span class="ab">${h(c.ability)}</span><span class="mute small">${paintText(c.desc)}</span></button>`;
 }
 // ---------- home: a full-screen field above the game; Delve pans down into it ----------
 const homeEl = document.getElementById('home')!;
@@ -870,7 +868,7 @@ function htmlChoice() {
   const n = run.room, loot = lootFor(run), p = purse(n), maxHp = heroStats(run.day, run.owned).stats.maxHp;
   const card = (c: Choice, i: number, pic: string, title: string, body: string, note: string, tip = `${title}\n${body}\n${note}`) =>
     `<button class="choice ${cursor === i ? 'cursor' : ''}" data-act="choose:${c}" data-tip="${h(tip)}"><span class="key">${i + 1}</span>${pic}<h3>${title}</h3><p>${body}</p><small>${note}</small></button>`;
-  if (n % DAILY_ROOMS === 0) return htmlBossReward(n, loot, p, maxHp);
+  if (n % DAILY_ROOMS === 0) return htmlBossReward(loot, p, maxHp);
   return `
   ${heroBar()}
   <section class="hero-band"><h1>Room ${n} cleared</h1><p class="lede">Pick one reward. Then someone is waiting down the corridor.</p>${lvFlash ? `<div class="lvlup">LEVEL UP! Level ${levelOf(run)} kicks in next room.</div>` : ''}</section>
@@ -883,7 +881,7 @@ function htmlChoice() {
   <p class="mute small center">Rest restores ${heroStats(run.day, run.owned).stats.rest} HP after each room; MP refills fully.</p>
   <section class="card"><h2>Your stats</h2>${myStats()}<div class="chips"><span class="chip cls-chip" data-tip="${h(run.day.cls.desc)}">${h(run.day.cls.ability)}</span>${extras(heroStats(run.day, run.owned).stats, run)}</div>${rotationHtml()}</section>`;
 }
-function htmlBossReward(n: number, loot: Mod, p: { gold: number; xp: number }, maxHp: number) {
+function htmlBossReward(loot: Mod, p: { gold: number; xp: number }, maxHp: number) {
   const tile = (pic: string, title: string, body: string, tip: string) => `<div class="choice all" data-tip="${h(tip)}">${pic}<h3>${title}</h3><p>${body}</p></div>`;
   return `
   ${heroBar()}

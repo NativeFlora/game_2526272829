@@ -6,7 +6,7 @@ import {
 import { DIFF, DIFF_BASE } from './difficulty';
 import { PETS } from './content';
 import { BOONS, levelCost, levelGain, Offer, offersAt, npcAt } from './npc';
-import { hashStr, seedOf, mulberry32, rint, shuffle, Rng } from './rng';
+import { seedOf, mulberry32, rint, shuffle, Rng } from './rng';
 
 export interface Build { items: string[]; skills: string[]; boons?: string[]; npc?: string[]; lv?: number }
 export interface Shop { items: Mod[]; skills: Mod[] }
@@ -343,8 +343,7 @@ export const EDGE: Record<string, Edge> = {
 export const SPEEDY_HIT = 0.6, SPEEDY_HP = 0.7, BATTER = 0.1;
 /** Daily-room foes never top this SPD (a baseline hero has 8-12). */
 export const FOE_SPD_CAP = 17;
-export let EDGE_ROOM = 0.4, EDGE_BOSS = 0.3, FOE_SCALE = 1.15, BOSS_SCALE = 1.02, FOE_SPD = 1;
-export const setEdge = (r: number, b: number, s = FOE_SCALE, bs = BOSS_SCALE, sp = FOE_SPD) => { EDGE_ROOM = r; EDGE_BOSS = b; FOE_SCALE = s; BOSS_SCALE = bs; FOE_SPD = sp; };
+export const EDGE_ROOM = 0.4, EDGE_BOSS = 0.3, FOE_SCALE = 1.15, BOSS_SCALE = 1.02, FOE_SPD = 1;
 /** Edge sizes for the same edge k: ATK x(1+k), DEF/RES x(1+3k)+3k, SPD x(1+1.5k), a condition of 1 stack per 10% of k. */
 export const edgeStacks = (k: number) => Math.max(1, Math.round(k / 0.1));
 /** Skeletons (Necromancer): HP skelHp x MAG, strike for skelHit x MAG, at most skelMax. */
