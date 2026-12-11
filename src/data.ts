@@ -78,7 +78,10 @@ export const REACT_COLOR: Record<string, string> = {
 export type Src = 'flat' | 'atk' | 'mag' | 'def' | 'res' | 'maxHp' | 'spd' | 'amt' | 'gold' | 'xp' | 'barrier' | 'missing' | 'mp';
 export type Who = 'target' | 'all' | 'others' | 'lowest' | 'highest';
 export type Act =
-  | { k: 'st'; s: Status; n: number; to?: Who }
+  /** mag: add that many stacks per point of MAG (Pyromancer: Burn equal to MAG). */
+  | { k: 'st'; s: Status; n: number; to?: Who; mag?: number }
+  /** Cast this spell for free: no MP, no rotation slot, and it doesn't count as casting (no 'cast' triggers). */
+  | { k: 'spell'; sp: Spell }
   | { k: 'dmg'; src: Src; x: number; to?: Who; magic?: boolean }
   | { k: 'heal'; src: Src; x: number }
   | { k: 'bar'; src: Src; x: number }
@@ -130,7 +133,8 @@ export interface HeroClass {
 export const CLASSES: HeroClass[] = [
   { id: 'knight', name: 'Knight', ability: 'Bulwark', desc: '25% less damage taken. When hurt: +1 RES this battle.', color: '#8a9aa8', stats: { maxHp: 20, def: 3, spd: -2, mag: -2 } },
   { id: 'rogue', name: 'Rogue', ability: 'Backstab', desc: '3x damage on your first hit each room, the first hit after a kill, and hits on Tracked foes. Evades Track the attacker.', color: '#5a7a4a', stats: { spd: 3, crit: 3, maxHp: -10, def: -2 }, fx: [{ on: 'evade', do: [{ k: 'st', s: 'tracked', n: 1, to: 'target' }] }] },
-  { id: 'mage', name: 'Mage', ability: 'Arcane Flow', desc: 'Knows Magic Missile. Every 2nd turn: cast 2 spells.', color: '#6a6a9a', stats: { mag: 6, maxMp: 14, maxHp: 4, atk: -2, def: 1 } },
+  { id: 'mage', name: 'Mage', ability: 'Arcane Flow', desc: 'Battle start, and after every 2nd spell you cast: a free Magic Missile. Every 2nd turn: cast 2 spells.', color: '#6a6a9a', stats: { mag: 6, maxMp: 14, maxHp: 4, atk: -2, def: 1 },
+    fx: [{ on: 'start', do: [{ k: 'spell', sp: 'missile' }] }, { on: 'cast', n: 2, do: [{ k: 'spell', sp: 'missile' }] }] },
   { id: 'cleric', name: 'Cleric', ability: 'Devotion', desc: 'Each turn: heal 3% max HP. On kill: heal 15%.', color: '#d0b47a', stats: { res: 8, def: 1, maxHp: 38, rest: 12, atk: -2, spd: -1 } },
   { id: 'ranger', name: 'Ranger', ability: 'Volley', desc: 'Battle start and every 2nd turn: an ATK shot at all foes.', color: '#4a7a5a', stats: { atk: 3, spd: 3, crit: 1, maxHp: 2 } },
   { id: 'berserker', name: 'Berserker', ability: 'Frenzy', desc: '+1 ATK per hit, +2 per blow taken (this battle). Below 50% HP: attacks strike twice.', color: '#a8503a', stats: { atk: 2, maxHp: 10, def: -1, res: -1 }, fx: [{ on: 'hurt', do: [{ k: 'buff', stat: 'atk', n: 2 }] }] },
@@ -144,7 +148,11 @@ const ca = {
   bar: (src: Src, x: number): Act => ({ k: 'bar', src, x }),
   buff: (stat: 'atk' | 'mag' | 'def' | 'res' | 'spd', n: number): Act => ({ k: 'buff', stat, n }),
   gold: (n: number): Act => ({ k: 'gold', n }),
+  spell: (sp: Spell): Act => ({ k: 'spell', sp }),
+  stMag: (s: Status, x: number, to: Who = 'target'): Act => ({ k: 'st', s, n: 0, mag: x, to }),
 };
+/** Pyromancer's Burn per point of MAG (at 1x the Pyromancer topped every class by a distance). */
+export const PYRO_BURN = 0.5;
 const on = (t: Trig, ...d: Act[]): Fx => ({ on: t, do: d });
 const nth = (t: Trig, n: number, ...d: Act[]): Fx => ({ on: t, n, do: d });
 const cl = (id: string, name: string, ability: string, desc: string, color: string, stats: Partial<Stats>, x: Partial<HeroClass> = {}): HeroClass =>
@@ -153,25 +161,25 @@ CLASSES.push(
   cl('druid', 'Druid', 'Wild Pack', 'A wolf bites the weakest foe each turn (0.6x ATK). Battle start: Poison 2 on all. +1 MAG per pet.', '#6a9a4a', { maxHp: 8, mag: 2, atk: 1 },
     { fx: [{ on: 'turn', do: [ca.dmg('atk', 0.6, 'lowest')], say: 'Your wolf bites' }, on('start', ca.st('poison', 2, 'all'))] }),
   cl('paladin', 'Paladin', 'Smite', 'Each hit: spend 3 MP per level for +1x MAG magic damage.', '#e0c070', { def: 5, res: 4, maxHp: 16, spd: -1 }),
-  cl('necro', 'Necromancer', 'Raise Dead', 'Knows Summon Skeleton: an ally (4x MAG HP, max 3) that hits the weakest foe for 1x MAG. Recast mends.', '#7a8a6a', { mag: 4, maxHp: -12, def: -2 },
-    { flags: ['sp:raise'] }),
+  cl('necro', 'Necromancer', 'Raise Dead', 'Battle start: raise a skeleton (4x MAG HP) that stands in front of you and hits the weakest foe for 1x MAG each turn. Every 2nd spell you cast raises another (max 3; at 3 it mends them).', '#7a8a6a', { mag: 4, maxHp: -12, def: -2 },
+    { fx: [on('start', ca.spell('raise')), nth('cast', 2, ca.spell('raise'))] }),
   cl('bard', 'Bard', 'Battle Hymn', 'Battle start: +5 ATK, +5 MAG. Each turn: +1 SPD. Every 3rd turn: 1x MAG barrier.', '#c87a4a', { spd: 1, maxMp: 5, res: 1 },
     { fx: [on('start', ca.buff('atk', 5), ca.buff('mag', 5)), on('turn', ca.buff('spd', 1)), nth('turn', 3, ca.bar('mag', 1))] }),
   cl('alchemist', 'Alchemist', 'Volatile Mix', 'Battle start: Oil 4 on all. Each turn: a flask hits the weakest foe (0.8x MAG). Reactions deal 2x.', '#9a7a3a', { mag: 8, res: 8, maxHp: 2, spd: -1 },
     { fx: [on('start', ca.st('oil', 4, 'all')), { on: 'turn', do: [ca.dmg('mag', 0.8, 'lowest', true)], say: 'Your flask splashes' }], spec: ['alchemy'] }),
-  cl('shaman', 'Shaman', 'Storm Totem', 'Knows Blood Leech. Each turn: Shock 1 on all. Your Shock is 2x as strong.', '#4a8a9a', { res: 2, maxMp: 5, mag: 3, maxHp: 28, def: 0, atk: -3 },
-    { flags: ['sp:bloodleech'], fx: [on('turn', ca.st('shock', 1, 'all'))] }),
+  cl('shaman', 'Shaman', 'Storm Totem', 'Battle start, and after every 2nd spell you cast: a free Blood Leech. Each turn: Shock 1 on all. Your Shock is 2x as strong.', '#4a8a9a', { res: 2, maxMp: 5, mag: 3, maxHp: 28, def: 0, atk: -3 },
+    { fx: [on('start', ca.spell('bloodleech')), nth('cast', 2, ca.spell('bloodleech')), on('turn', ca.st('shock', 1, 'all'))] }),
   cl('samurai', 'Samurai', 'Iaijutsu', 'Always strike first. Crit +2.', '#b04a3a', { atk: 4, crit: 2, def: 1, mag: -2, maxHp: 10 }, { flags: ['firstStrike'] }),
   cl('gladiator', 'Gladiator', 'Crowd Pleaser', 'On kill: +4 ATK this battle, +4 gold.', '#c8902a', { atk: 4, maxHp: 18, def: 2, mag: -2 },
     { fx: [on('kill', ca.buff('atk', 4), ca.gold(4))] }),
-  cl('witch', 'Witch', 'Hex Brew', 'Knows Toxin. Spells add Mark 1 and Poison 2. On kill: Mark 1 on all.', '#6a4a7a', { mag: 7, maxMp: 14, maxHp: -12, def: -2 },
-    { flags: ['sp:toxin'], fx: [on('cast', ca.st('mark', 1), ca.st('poison', 2)), on('kill', ca.st('mark', 1, 'all'))] }),
+  cl('witch', 'Witch', 'Hex Brew', 'Battle start, and after every 2nd spell you cast: a free Toxin. Spells add Mark 1 and Poison 2. On kill: Mark 1 on all.', '#6a4a7a', { mag: 7, maxMp: 14, maxHp: -12, def: -2 },
+    { fx: [on('start', ca.spell('toxin')), on('cast', ca.st('mark', 1), ca.st('poison', 2)), nth('cast', 2, ca.spell('toxin')), on('kill', ca.st('mark', 1, 'all'))] }),
   cl('templar', 'Templar', 'Aegis', 'Battle start: all MP becomes a 3x barrier. Each block: heal 4.', '#a8a8a0', { def: 5, res: 1, maxHp: 6, spd: -2 },
     { fx: [on('start', ca.bar('mp', 3), { k: 'spendmp' }), on('block', ca.heal('flat', 4))] }),
-  cl('pyro', 'Pyromancer', 'Kindle', 'Knows Ember. Hits and spells Burn 2.', '#e0602a', { mag: 5, maxHp: 4, res: -1 },
-    { flags: ['sp:ember'], fx: [on('hit', ca.st('burn', 2)), on('cast', ca.st('burn', 2))] }),
-  cl('cryo', 'Cryomancer', 'Hoarfrost', 'Knows Frostbolt. Battle start: Chill 2 on all; every 2nd turn: Chill 1 on all. Hits: +3 per Chill.', '#7ab0c8', { res: 4, mag: 7, maxHp: 28, maxMp: 8 },
-    { flags: ['sp:frostbolt'], fx: [on('start', ca.st('chill', 2, 'all')), nth('turn', 2, ca.st('chill', 1, 'all'))], spec: ['snowball'] }),
+  cl('pyro', 'Pyromancer', 'Kindle', 'Your attacks and spells Burn their target for half your MAG.', '#e0602a', { mag: 5, maxHp: 4, res: -1 },
+    { fx: [on('hit', ca.stMag('burn', PYRO_BURN)), on('cast', ca.stMag('burn', PYRO_BURN))] }),
+  cl('cryo', 'Cryomancer', 'Hoarfrost', 'Battle start, and after every 2nd spell you cast: a free Frostbolt. Battle start: Chill 2 on all; every 2nd turn: Chill 1 on all. Hits: +3 per Chill.', '#7ab0c8', { res: 4, mag: 7, maxHp: 28, maxMp: 8 },
+    { fx: [on('start', ca.st('chill', 2, 'all'), ca.spell('frostbolt')), nth('cast', 2, ca.spell('frostbolt')), nth('turn', 2, ca.st('chill', 1, 'all'))], spec: ['snowball'] }),
   cl('pirate', 'Pirate', 'Plunder', 'Battle start: Bleed 5 on all. Each hit: +1 gold. On kill: a cannon hits all foes (1x ATK).', '#8a5a3a', { atk: 3, maxHp: 6, def: 1, res: -1 },
     { fx: [on('start', ca.st('bleed', 5, 'all')), on('hit', ca.gold(1)), on('kill', ca.dmg('atk', 1, 'all'))] }),
   cl('valkyrie', 'Valkyrie', 'Chooser of the Slain', 'Once per battle, on falling: rise at 30% HP, cleansed. Below 50% HP: +50% ATK.', '#d0d8e0', { maxHp: 28, atk: 2, def: 1, rage: 0.5 },

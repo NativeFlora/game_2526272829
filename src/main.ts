@@ -930,7 +930,7 @@ function setupArena(foes: Foe[], ev: Ev) {
   <div class="a-top"><span class="a-tag">${h(tag)}</span><span class="a-kills">kills <b id="a-k">${shownKills}</b></span></div>
   <div class="stage" id="a-stage" data-bact="pause"><div class="pausemark">❚❚ Paused</div>
     <div class="torch l"></div><div class="torch r"></div>
-    <div class="side h"><div class="unit" id="u-1"><img class="spr" src="${heroImg()}" alt=""><i class="shadow"></i></div></div>
+    <div class="side h"><div class="unit" id="u-1"><img class="spr" src="${heroImg()}" alt=""><i class="shadow"></i></div><div class="allies" id="a-al"></div></div>
     <div class="side f n${foes.length}">${foes.map((fo, i) => `<div class="unit foe${fo.boss ? ' big' : ''}${fo.elite ? ' elite' : ''}" id="u${i}">
       <div class="nm"><span>${h(fo.name)}</span><div class="bar"><i></i></div><div class="badges" id="bd${i}"></div></div><img class="spr${fo.kind.startsWith('hero:') ? ' champ' : ''}" src="${foeSprite(fo)}" alt=""><i class="shadow"></i></div>`).join('')}</div>
     <div class="banner" id="a-ban"></div>
@@ -970,9 +970,27 @@ function fitArena(reset = false) {
   units.forEach((u, k) => { if (k) u.style.marginLeft = `-${ov}px`; });
 }
 addEventListener('resize', () => { if (mode === 'battle') fitArena(true); });
+/** The hero's side unit an event is about: one of your skeletons when it acts or is hit, else the hero. */
+let curAlly: number | undefined;
+const heroUnit = () => (curAlly !== undefined && byId('al' + curAlly)) || byId('u-1');
+const unitOf = (i: number) => (i === -1 ? heroUnit() : byId('u' + i));
+/** Your skeletons stand in front of you (Necromancer): one unit each, with an HP bar; crumbled ones fade out. */
+function drawAllies(al?: string) {
+  const box = byId('a-al'); if (!box) return;
+  const list = (al ?? '').split(' ').filter(Boolean).map(x => x.split('/').map(Number));
+  list.forEach(([hp, max], k) => {
+    let u = byId('al' + k);
+    if (!u) {
+      box.insertAdjacentHTML('beforeend', `<div class="unit ally" id="al${k}"><div class="nm"><span>Skeleton</span><div class="bar"><i></i></div></div><img class="spr" src="${monsterSprite('skeleton')}" alt=""><i class="shadow"></i></div>`);
+      u = byId('al' + k)!;
+    }
+    (u.querySelector('.bar i') as HTMLElement).style.width = `${Math.max(0, (hp / Math.max(1, max)) * 100)}%`;
+    u.classList.toggle('gone', hp <= 0);
+  });
+}
 function popAt(p: Pop) {
   if (skip) return;
-  const u = byId(p.i === -1 ? 'u-1' : 'u' + p.i); if (!u) return;
+  const u = unitOf(p.i); if (!u) return;
   const el = document.createElement('span'); el.className = 'pop ' + p.c + (p.big ? ' big' : ''); el.textContent = p.text;
   if (p.col) el.style.color = p.col;
   const ms = Math.max(260, 900 / speed);
@@ -987,7 +1005,12 @@ function drawBattle(ev: Ev, f: Frame, log: string[]) {
   const stage = byId('a-stage'); if (!stage) return;
   stage.classList.toggle('intro', !!f.intro);
   const hero = byId('u-1')!;
-  hero.className = ['unit', f.cast ? 'cast' : '', f.refl ? 'refl' : '', f.flash?.includes(-1) ? 'hit' : '', f.heroDead ? 'dead' : '', f.aim === -1 && f.lunge !== undefined ? 'aimed' : ''].join(' ');
+  drawAllies(ev.al);
+  curAlly = ev.ally !== undefined && ev.al ? ev.ally : undefined;
+  const hu = heroUnit()!, allyOn = hu !== hero;
+  hero.className = ['unit', f.cast && !allyOn ? 'cast' : '', f.refl ? 'refl' : '', f.flash?.includes(-1) && !allyOn ? 'hit' : '', f.heroDead ? 'dead' : '', f.aim === -1 && f.lunge !== undefined && !allyOn ? 'aimed' : ''].join(' ');
+  document.querySelectorAll<HTMLElement>('.unit.ally').forEach(u => { u.style.transform = ''; u.classList.remove('hit', 'aimed'); });
+  if (allyOn) { if (f.flash?.includes(-1)) hu.classList.add('hit'); if (f.aim === -1 && f.lunge !== undefined) hu.classList.add('aimed'); }
   bFoes.forEach((fo, i) => {
     const u = byId('u' + i); if (!u) return;
     u.className = ['unit foe', fo.boss ? 'big' : '', gone.has(i) ? 'gone' : '', f.dying === i ? 'dying' : '', f.flash?.includes(i) ? 'hit' : '', f.aim === i && f.lunge !== undefined ? 'aimed' : ''].join(' ');
@@ -998,7 +1021,7 @@ function drawBattle(ev: Ev, f: Frame, log: string[]) {
   [-1, ...bFoes.map((_, i) => i)].forEach(i => { const u = byId(i === -1 ? 'u-1' : 'u' + i); if (u) u.style.transform = ''; });
   fitArena();
   if (f.lunge !== undefined && f.aim !== undefined && f.aim !== f.lunge) {
-    const a = byId(f.lunge === -1 ? 'u-1' : 'u' + f.lunge), t = byId(f.aim === -1 ? 'u-1' : 'u' + f.aim);
+    const a = unitOf(f.lunge), t = unitOf(f.aim);
     if (a && t) {
       const ra = a.querySelector('.spr')!.getBoundingClientRect(), rt = t.querySelector('.spr')!.getBoundingClientRect();
       const dx = (rt.left + rt.width / 2) - (ra.left + ra.width / 2), dy = (rt.bottom - ra.bottom);
@@ -1128,8 +1151,8 @@ async function animate(my: number, events: Ev[], foes: Foe[]): Promise<boolean> 
         const pop: Pop = { i: ev.target, text: `${ev.amt}${crit ? '!' : ''}`, c: crit ? 'y' : ev.magic ? 'p' : 'r' };
         const self = ev.actor === ev.target;
         sfx(crit ? 'crit' : spell ? 'spell' : ev.target === -1 ? 'hurt' : 'hit');
-        const melee = !(self || (spell && ev.actor === -1));
-        show(ev, { lunge: melee ? ev.actor : undefined, aim: ev.target, cast: spell && ev.actor === -1, flash: [ev.target], pops: [pop] });
+        const melee = ev.ally !== undefined || !(self || (spell && ev.actor === -1)); // a skeleton walks up and slashes
+        show(ev, { lunge: melee ? ev.actor : undefined, aim: ev.target, cast: spell && ev.actor === -1 && ev.ally === undefined, flash: [ev.target], pops: [pop] });
         await sleep(crit || spell ? 380 : 270);
         show(ev); await sleep(140); break;
       }
@@ -1158,6 +1181,9 @@ async function animate(my: number, events: Ev[], foes: Foe[]): Promise<boolean> 
       case 'shield':
         sfx('shield'); show(ev, { cast: true, pops: [{ i: -1, text: `+${ev.amt} shield`, c: 'c' }] }); await sleep(420); break;
       case 'miss': case 'block':
+        if (ev.ally !== undefined && ev.actor >= 0) { // a foe's blow lands on one of your skeletons
+          sfx('hit'); show(ev, { lunge: ev.actor, aim: -1, flash: [-1], pops: [{ i: -1, text: `${ev.amt}`, c: ev.magic ? 'p' : 'r' }] }); await sleep(270); show(ev); await sleep(100); break;
+        }
         sfx(ev.kind); show(ev, { lunge: ev.actor === ev.target ? undefined : ev.actor, aim: ev.target, pops: [{ i: ev.actor === -1 ? ev.target : -1, text: ev.kind === 'miss' ? 'miss' : 'block', c: 'c' }] }); await sleep(270); show(ev); await sleep(100); break;
       case 'heal':
         if (!ev.msg) { show(ev); break; }
