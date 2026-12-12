@@ -1,6 +1,6 @@
 // dunge.io vs matches: one Durable Object per 6-digit code, holding both players' WebSockets (hibernation API).
-// The server only relays: each player's class, progress and build. Both browsers run the same seeded day and,
-// once both are done with rooms 1-4, the same deterministic duel (src/duel.ts), so they see the same result.
+// The server only relays: each player's class and their moves up to the last round they locked in. Both browsers
+// run the same seeded day and compute every round of the match from both players' moves (src/duel.ts), so they agree.
 import { DurableObject } from 'cloudflare:workers';
 import { cleanName } from '../../src/names';
 
@@ -9,14 +9,16 @@ export const GRACE_MS = 90_000;        // a player who drops mid-match has this 
 export const MATCH_MS = 3 * 3600_000;  // every match is wiped after this
 const MAX_MSG = 24_000;
 
-type Phase = 'lobby' | 'play' | 'duel' | 'over';
+type Phase = 'lobby' | 'play' | 'over';
 interface Player {
-  pid: string; name: string; cls: string; room: number; dead: boolean; done: boolean;
+  pid: string; name: string; cls: string;
+  ready: number; // rounds this player has locked in (their build for that round is final)
+  done: boolean; // this player's browser has seen the match decided
   stages: unknown[]; choices: unknown[]; offAt: number; // 0 while connected
 }
 interface Meta { code: string; date: string; created: number; phase: Phase; players: Player[]; forfeit?: number }
 
-const blank = (pid: string, name: string): Player => ({ pid, name, cls: '', room: 0, dead: false, done: false, stages: [], choices: [], offAt: 0 });
+const blank = (pid: string, name: string): Player => ({ pid, name, cls: '', ready: 0, done: false, stages: [], choices: [], offAt: 0 });
 
 export class Match extends DurableObject {
   meta: Meta | null = null;
@@ -51,16 +53,11 @@ export class Match extends DurableObject {
     return {
       t: 'state', you: slot, code: m.code, phase: m.phase, date: m.date, forfeit: m.forfeit,
       expires: m.phase === 'lobby' ? m.created + LOBBY_MS : undefined,
-      players: m.players.map(p => ({ name: p.name, cls: p.cls, room: p.room, dead: p.dead, done: p.done, online: !p.offAt })),
+      players: m.players.map(p => ({ name: p.name, cls: p.cls, ready: p.ready, done: p.done, online: !p.offAt, stages: p.stages, choices: p.choices })),
     };
   }
   broadcast() {
     for (const ws of this.ctx.getWebSockets()) { const s = this.slotOf(ws); if (s >= 0) this.send(ws, this.state(s)); }
-    if (this.meta!.phase === 'duel') for (const ws of this.ctx.getWebSockets()) if (this.slotOf(ws) >= 0) this.sendDuel(ws);
-  }
-  sendDuel(ws: WebSocket) {
-    const side = (p: Player) => ({ name: p.name, cls: p.cls, stages: p.stages, choices: p.choices });
-    this.send(ws, { t: 'duel', date: this.meta!.date, a: side(this.meta!.players[0]), b: side(this.meta!.players[1]) });
   }
 
   async webSocketMessage(ws: WebSocket, raw: string | ArrayBuffer) {
@@ -92,17 +89,19 @@ export class Match extends DurableObject {
     if (slot < 0) return this.fail(ws, 'Say hello first.');
     if (msg.t === 'prog' && m.phase === 'play') {
       const p = m.players[slot];
-      if (p.done) return; // a finished build is locked
-      if (typeof msg.cls === 'string' && msg.cls.length < 24) p.cls = msg.cls;
-      if (Number.isInteger(msg.room) && msg.room >= 0 && msg.room < 10) p.room = msg.room;
-      p.dead = !!msg.dead;
-      if (Array.isArray(msg.stages) && Array.isArray(msg.choices) && msg.stages.length <= 12 && msg.choices.length <= 12) { p.stages = msg.stages; p.choices = msg.choices; }
-      p.done = !!msg.done || p.dead;
-      if (m.players.every(x => x.done)) m.phase = 'duel';
+      if (p.done) return; // a decided match is final
+      if (typeof msg.cls === 'string' && msg.cls.length < 24 && !p.ready) p.cls = msg.cls; // the class locks with round 1
+      // locked rounds only ever grow, and their moves never change
+      if (Number.isInteger(msg.ready) && msg.ready >= p.ready && msg.ready <= 5 && Array.isArray(msg.stages) && Array.isArray(msg.choices)
+        && msg.stages.length === msg.ready && msg.choices.length === Math.max(0, msg.ready - 1)) {
+        p.ready = msg.ready; p.stages = msg.stages; p.choices = msg.choices;
+      }
+      p.done = !!msg.done;
+      if (m.players.every(x => x.done)) m.phase = 'over';
       await this.save();
       this.broadcast();
     } else if (msg.t === 'leave') {
-      // leaving before the duel forfeits; afterwards it just closes
+      // leaving before the match is decided forfeits; afterwards it just closes
       if (m.phase === 'play' && !m.players[slot].done) { m.phase = 'over'; m.forfeit = slot; await this.save(); this.broadcast(); }
       else if (m.phase === 'lobby') { await this.wipe(); }
       try { ws.close(1000, 'left'); } catch {}
