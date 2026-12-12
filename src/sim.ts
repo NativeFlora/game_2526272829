@@ -1017,15 +1017,10 @@ function battle(run: Run, record: boolean, opts: FightOpts) {
     return dmg;
   };
 
-  let phyl = false;
   function afterHit() { // hoisted: weapon spikes can hurt you before the foes' code below is reached
     if (hp > 0 && hp < s.maxHp * 0.5 && !low) { low = true; trig('low', lowest()); }
     if (hp > 0 && hp < s.maxHp * 0.3 && run.potionsUsed < s.potions) { run.potionsUsed++; heroHeal(s.maxHp * 0.5, 'You quaff a healing potion.'); }
     if (hp > 0 && hp < s.maxHp * 0.25 && wind) { wind = false; heroHeal(s.maxHp * 0.5, 'You catch your second wind.'); }
-    if (hp <= 0 && pvp && cls === 'lich' && !phyl) { // vs: the phylactery holds once a round
-      phyl = true; hp = Math.round(s.maxHp * 0.5); poison = 0; H.bleed = H.burn = H.chill = H.mark = H.shock = 0;
-      ev('revive', 'Phylactery: you rise again!', -1, -1, hp);
-    }
     if (hp <= 0 && run.revivesUsed < s.revives) {
       run.revivesUsed++; hp = s.maxHp * 0.5; poison = 0; H.bleed = H.burn = H.chill = H.mark = H.shock = 0;
       ev('revive', 'A holy light restores you!', -1, -1, Math.round(hp));

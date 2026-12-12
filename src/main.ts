@@ -11,7 +11,7 @@ import { MOD_ELEM, ELEM_COLOR } from './content';
 import { spellOf, itemSprite, skillSprite, coinSprite, starSprite, classSprite, monsterSprite, shapeSprite, kNpc } from './sprites';
 import { boonIcon, levelText, Offer } from './npc';
 import { boardDb, boardUid } from './board';
-import { vsPlay, VsMatchPlay, VsSide, VS_ROUNDS, VS_WINS } from './duel';
+import { vsPlay, vsNeed, VsMatchPlay, VsSide, VS_ROUNDS, VS_WINS } from './duel';
 import { VsLink, VsState, VsPlayer, hostMatch, vsOnline } from './vsnet';
 
 import { kArena, kWall } from './kenney';
@@ -607,7 +607,7 @@ function htmlTitle() {
   return `
   <section class="hero-band">
     <h1>${vsT ? `Vs ${h(vsT.name)}` : isRandom() ? 'Random delve' : "Today's delve"}</h1>
-    ${vsT ? `<p class="lede vs-keep">You and ${h(vsT.name)} get the same dungeon: the same three classes, the same shop, the same rooms and strangers. Every room is each other: ${VS_ROUNDS} rounds, first to ${VS_WINS} wins, and you both pick a reward after every round. Pick your class.</p>` : `<p class="lede">${DAILY_ROOMS} rooms, one boss. Shop once at the start, then meet a stranger between rooms. HP carries between rooms; MP refills. Score is how far you get, plus unspent gold, minus damage taken.</p>`}
+    ${vsT ? `<p class="lede vs-keep">You and ${h(vsT.name)} get the same dungeon: the same three classes, the same shop, the same rooms and strangers. Every room is each other: ${VS_ROUNDS} rounds, first to ${VS_WINS} wins (a draw counts for both; a Lich takes one more win to beat), and you both pick a reward after every round. Pick your class.</p>` : `<p class="lede">${DAILY_ROOMS} rooms, one boss. Shop once at the start, then meet a stranger between rooms. HP carries between rooms; MP refills. Score is how far you get, plus unspent gold, minus damage taken.</p>`}
   </section>
   <section class="cols">
     <div class="card">
@@ -1441,7 +1441,7 @@ const vsFought = () => (vs?.st ? Math.min(...[0, 1].map(i => vs!.st!.players[i]?
 /** Wins so far, as [mine, theirs]. */
 const vsScore = (upto = vs?.seen ?? 0): [number, number] => {
   const p = vs?.play, me = vs?.st ? vsMe() : 0, w: [number, number] = [0, 0];
-  p?.rounds.slice(0, upto).forEach(r => { if (r.winner !== -1) w[r.winner === me ? 0 : 1]++; });
+  p?.rounds.slice(0, upto).forEach(r => { if (r.winner === -1) { w[0]++; w[1]++; } else w[r.winner === me ? 0 : 1]++; }); // a draw is a win for both
   return w;
 };
 /** The match code and this player's moves, so a reload rejoins with the run intact. */
@@ -1595,19 +1595,26 @@ function vsChoiceBand(n: number) {
   return `<section class="hero-band ${r && r.winner === me ? 'win' : r && r.winner !== -1 ? 'lose' : ''}"><h1>${head}</h1>
     <p class="lede vs-keep">You ${a}–${b} ${h(o.name)}. ${fell ? 'You get back up at full HP. ' : ''}Pick one reward, then get ready for round ${n + 1}.</p>`;
 }
+/** How this match is won, from this player's side. */
+function vsRule(oppCls: string) {
+  const mine = vsNeed(oppCls), theirs = vsNeed(run.cls);
+  const lich = oppCls === 'lich' ? "Their phylactery is an extra life: you need 4 wins. " : '';
+  const me = run.cls === 'lich' ? "Your phylactery is an extra life: they need 4 wins. " : '';
+  return `${lich}${me}${mine === theirs ? `First to ${mine} wins.` : `You need ${mine}, they need ${theirs}.`} A drawn round counts as a win for both.`;
+}
 /** The next-round card on the shop and stranger screens. */
 function vsNextCard(btn = true) {
   const o = vsOpp(), n = run.room + 1, [a, b] = vsScore();
   return `<div class="card next boss"><h2>Round ${n} of ${VS_ROUNDS}: ${h(o.name)}</h2>
     <div class="boss-row">${o.cls ? img(classSprite(o.cls, CLASSES.find(c => c.id === o.cls)?.color ?? '#ccc'), 'px big char boss-spr champ') : '<div class="vs-q">?</div>'}
       <div><div class="boss-name">${h(o.name)}</div><div class="mute">${o.cls ? `the ${h(clsName(o.cls))}` : 'still choosing a class'} · you ${a}–${b}</div></div></div>
-    <p class="mute small vs-keep">You fight ${h(o.name)} with everything you both carry. Your build locks in when you step forward; the round starts once you're both there. First to ${VS_WINS} wins.</p>
+    <p class="mute small vs-keep">You fight ${h(o.name)} with everything you both carry. Your build locks in when you step forward; the round starts once you're both there. ${vsRule(o.cls)}</p>
     ${btn ? `<button class="primary" data-act="fight">Face ${h(o.name)}</button>` : ''}</div>`;
 }
 
 function htmlVs() {
   if (!vs) return `
-  <section class="hero-band"><h1>Vs</h1><p class="lede vs-keep">Play the same dungeon as a friend, live. You both get the same three classes, the same shop and the same strangers, and every room is each other: ${VS_ROUNDS} rounds, first to ${VS_WINS} wins.</p></section>
+  <section class="hero-band"><h1>Vs</h1><p class="lede vs-keep">Play the same dungeon as a friend, live. You both get the same three classes, the same shop and the same strangers, and every room is each other: ${VS_ROUNDS} rounds, first to ${VS_WINS} wins. A drawn round counts as a win for both.</p></section>
   <section class="cols">
     <div class="card"><h2>Host</h2><p>Get a 6-digit code and send it to a friend.</p>
       <label class="field"><span>Your name</span><input id="name" maxlength="16" autocomplete="off" spellcheck="false" value="${h(name)}"></label>
@@ -1646,7 +1653,7 @@ function htmlVsEnd() {
   else if (!p) { head = 'Something went wrong'; why = `The match could not be rebuilt: ${vs.err}`; }
   else {
     const [a, b] = vsScore(p.rounds.length);
-    head = a === b ? 'A draw' : a > b ? 'You win' : `${o.name} wins`; cls = a === b ? '' : a > b ? 'win' : 'lose';
+    head = p.winner === -1 ? 'A draw' : p.winner === me ? 'You win' : `${o.name} wins`; cls = p.winner === -1 ? '' : p.winner === me ? 'win' : 'lose';
     why = `${a}–${b} after ${p.rounds.length} round${p.rounds.length > 1 ? 's' : ''}.`;
   }
   const rows = (p?.rounds ?? []).slice(0, vs.seen).map((r, i) => {

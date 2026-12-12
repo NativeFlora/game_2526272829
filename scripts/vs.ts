@@ -4,7 +4,7 @@
 import { day, newRun, randomShopper, randomNpc, randomChoice, choose, pvpFight, cloneRun, heroStats, Run } from '../src/sim';
 import { CLASSES } from '../src/data';
 import { mulberry32 } from '../src/rng';
-import { vsPlay, VS_ROUNDS, VS_WINS, VsSide } from '../src/duel';
+import { vsPlay, vsNeed, VS_ROUNDS, VsSide } from '../src/duel';
 
 const DAYS = +(process.env.DAYS ?? 20), PAIRS = +(process.env.PAIRS ?? 60);
 const dates = Array.from({ length: DAYS }, (_, k) => new Date(Date.UTC(2025, 2, 3 + k * 11)).toISOString().slice(0, 10));
@@ -20,8 +20,8 @@ for (const date of dates) {
     const ca = d.classes[Math.floor(r() * 3)].id, cb = d.classes[Math.floor(r() * 3)].id;
     const a = newRun(date, ca), b = newRun(date, cb);
     randomShopper(a, r); randomShopper(b, r);
-    const wins = [0, 0];
-    for (let n = 1; n <= VS_ROUNDS && wins[0] < VS_WINS && wins[1] < VS_WINS; n++) {
+    const wins = [0, 0], need = [vsNeed(cb), vsNeed(ca)], won = (x: number) => wins[x] >= need[x];
+    for (let n = 1; n <= VS_ROUNDS; n++) {
       // swapped sides on copies: the same fight from the other chair
       const y = pvpFight(cloneRun(b), cloneRun(a), 'B', 'A', false);
       const sa = heroStats(a.day, a.owned).stats.spd, sb = heroStats(b.day, b.owned).stats.spd;
@@ -33,15 +33,17 @@ for (const date of dates) {
       if (x.winner < 0 && !x.timeout) together++;
       if (sa === sb) tied++;
       else if (x.winner >= 0) { fastN++; if ((sa > sb) === (x.winner === 0)) fastWon++; }
-      if (x.winner >= 0) { wins[x.winner]++; if (ca !== cb) tally(roundWin, x.winner ? cb : ca, x.winner ? ca : cb); }
-      if (wins[0] >= VS_WINS || wins[1] >= VS_WINS || n === VS_ROUNDS) break;
+      if (x.winner >= 0) { wins[x.winner]++; if (ca !== cb) tally(roundWin, x.winner ? cb : ca, x.winner ? ca : cb); } else { wins[0]++; wins[1]++; }
+      if (won(0) || won(1) || n === VS_ROUNDS) break;
       choose(a, randomChoice(r)); choose(b, randomChoice(r)); randomNpc(a, r); randomNpc(b, r);
     }
     matches++;
     const p = vsPlay(date, side(a, 'A'), side(b, 'B'), Math.min(VS_ROUNDS, a.room));
     if (typeof p === 'string' || p.wins[0] !== wins[0] || p.wins[1] !== wins[1]) { rebuildBad++; if (rebuildBad < 4) console.log('rebuild', typeof p === 'string' ? p : p.wins, wins); }
-    if (wins[0] === wins[1]) draws++;
-    else if (ca !== cb) tally(matchWin, wins[0] > wins[1] ? ca : cb, wins[0] > wins[1] ? cb : ca);
+    const s0 = Math.max(0, need[0] - wins[0]), s1 = Math.max(0, need[1] - wins[1]);
+    if (typeof p !== 'string' && p.winner !== (s0 === s1 ? -1 : s0 < s1 ? 0 : 1)) rebuildBad++;
+    if (s0 === s1) draws++;
+    else if (ca !== cb) tally(matchWin, s0 < s1 ? ca : cb, s0 < s1 ? cb : ca);
   }
 }
 const pc = (x: number, of: number) => `${(x / Math.max(1, of) * 100).toFixed(0)}%`;
