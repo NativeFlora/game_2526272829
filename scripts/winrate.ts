@@ -3,7 +3,7 @@
 // and level up as soon as they can. Stops: universal offers, boons and heals at random; rewards at random.
 // Usage: npm run winrate [N=3000]   (UNIVERSAL=path to a JSON array of ids)
 import { day, newRun, costOf, buy, npcBuy, offerOpen, canLevel, levelUp, nextLevelCost, fight, choose, rise, finalScore, randomShopper, randomNpc, randomChoice, Run } from '../src/sim';
-import { CLASSES, DAILY_ROOMS, ITEMS } from '../src/data';
+import { DAILY_ROOMS, ITEMS } from '../src/data';
 import { mulberry32 } from '../src/rng';
 import * as fs from 'fs';
 

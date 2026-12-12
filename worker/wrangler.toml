@@ -8,9 +8,18 @@ workers_dev = true
 name = "DAY"
 class_name = "Day"
 
+# One per 6-digit vs code: both players' WebSockets and the match state.
+[[durable_objects.bindings]]
+name = "MATCH"
+class_name = "Match"
+
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["Day"]
+
+[[migrations]]
+tag = "v2"
+new_sqlite_classes = ["Match"]
 
 # To serve from api.dunge.io once dunge.io's DNS is on Cloudflare, uncomment:
 # routes = [{ pattern = "api.dunge.io", custom_domain = true }]

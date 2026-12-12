@@ -6,7 +6,7 @@
 // The API base comes from the build (BOARD_API). Without it the board stays local to the browser.
 
 declare const __BOARD_API__: string;
-const API = (typeof __BOARD_API__ !== 'undefined' ? __BOARD_API__ : '').replace(/\/$/, '');
+export const API = (typeof __BOARD_API__ !== 'undefined' ? __BOARD_API__ : '').replace(/\/$/, '');
 const KEY = 'dungeio:player';
 
 /** Random per-browser player id, the board's notion of "one player". */
