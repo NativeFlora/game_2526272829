@@ -100,7 +100,6 @@ interface KSpec {
 // Palette letters used for each base tile's clothes (light, mid, dark) and hair (light, dark).
 const CLOTH: Record<number, [string, string, string?]> = { 84: ['S', 'Q'], 85: ['D', 'B'], 86: ['D', 'B'], 87: ['D', 'B', 'G'], 88: ['H', 'F'], 96: ['D', 'B', 'G'], 97: ['D', 'B', 'G'], 98: ['D', 'B', 'G'], 99: ['S', 'Q'], 100: ['N', 'F'], 111: ['D', 'B'], 112: ['L', 'P'] };
 const HAIR: Record<number, [string, string]> = { 85: ['H', 'F'], 88: ['H', 'F'], 98: ['H', 'F'], 99: ['H', 'F'], 100: ['D', 'B'], 112: ['H', 'F'], 111: ['C', 'H'], 87: ['C', 'H'], 86: ['N', 'F'] };
-const SKIN = { J: '#f7c282', N: '#e19a65' };
 const HAIRS: Record<string, [string, string]> = {
   black: ['#3a3448', '#262b44'], blonde: ['#fee761', '#feae34'], red: ['#e84537', '#763b36'], white: ['#e4edf9', '#aab7cc'], brown: ['#bd6c4a', '#763b36'],
   ginger: ['#feae34', '#bd6c4a'], dark: ['#763b36', '#3f2631'], green: ['#43e1b3', '#25956a'], blue: ['#75e3ff', '#0099db'], violet: ['#d176d0', '#9b4ca3'],
@@ -366,4 +365,3 @@ export function kArena(): string {
   return kTiles(g);
 }
 export const kWall = () => kTiles([[40, 40], [40, 40]], {});
-export const kFloor = () => kTiles([[0, 0], [0, 12]], {});

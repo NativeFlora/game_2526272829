@@ -10,7 +10,7 @@ const st = (s: Status, n: number, to: 'target' | 'all' | 'highest' = 'target') =
 /** Levels: reaching level L costs 10*L xp (2 -> 20, 3 -> 30...). Gains grow 25% per level so a level stays a great buy.
  * Each class levels its own way: stats its class bonus raises grow 35% faster, stats its class lowers grow 35% slower. */
 export const levelCost = (to: number) => 10 * to;
-const LV_BASE = { maxHp: 20, maxMp: 6.4, atk: 4, def: 3.2, mag: 4, res: 3.2, spd: 1.6 }; // 80% of the old gains
+const LV_BASE = { maxHp: 20, maxMp: 12.8, atk: 4, def: 3.2, mag: 4, spd: 1.6 }; // 80% of the old gains
 export const levelGain = (to: number, cls?: { stats: Partial<Stats> }) => {
   const k = 1 + 0.25 * (to - 2);
   const tilt = (s: keyof typeof LV_BASE) => { const v = cls?.stats[s] ?? 0; return v > 0 ? 1.35 : v < 0 ? 0.65 : 1; };
@@ -18,18 +18,18 @@ export const levelGain = (to: number, cls?: { stats: Partial<Stats> }) => {
   for (const s of Object.keys(LV_BASE) as (keyof typeof LV_BASE)[]) g[s] = Math.round(LV_BASE[s] * k * tilt(s));
   return g;
 };
-const gainText = (g: ReturnType<typeof levelGain>) => `+${g.maxHp} HP, +${g.maxMp} MP, +${g.atk} ATK, +${g.def} DEF, +${g.mag} MAG, +${g.res} RES, +${g.spd} SPD`;
+const gainText = (g: ReturnType<typeof levelGain>) => `+${g.maxHp} HP, +${g.maxMp} MP, +${g.atk} ATK, +${g.def} DEF, +${g.mag} MAG, +${g.spd} SPD`;
 export const levelText = (to: number, cls?: { stats: Partial<Stats> }) => gainText(levelGain(to, cls));
 export const BOONS: Mod[] = [
   ...Array.from({ length: 40 }, (_, i) => B(`lv${i + 2}`, `Level ${i + 2}`, levelText(i + 2), 'crown', levelGain(i + 2))),
   B('b_atk3', 'Honed Edge', '+3 ATK', 'sword', { atk: 3 }), B('b_atk6', 'Tempered Edge', '+6 ATK', 'sword', { atk: 6 }), B('b_atk10', 'Masterwork Edge', '+10 ATK', 'axe', { atk: 10 }),
-  B('b_def3', 'Riveted Plates', '+3 DEF', 'armor', { def: 3 }), B('b_def6', 'Reinforced Plates', '+6 DEF', 'plate', { def: 6 }), B('b_res4', 'Warded Lining', '+4 RES', 'robe', { res: 4 }),
+  B('b_def3', 'Riveted Plates', '+3 DEF', 'armor', { def: 3 }), B('b_def6', 'Reinforced Plates', '+6 DEF', 'plate', { def: 6 }), B('b_res4', 'Warded Lining', '+8 MP', 'robe', { maxMp: 8 }),
   B('b_hp20', 'Padded Coat', '+20 HP', 'armor', { maxHp: 20 }), B('b_hp40', 'Quilted Coat', '+40 HP', 'cloak', { maxHp: 40 }), B('b_hp5', 'Moss Charm', '+5 HP', 'herbs', { maxHp: 5 }),
   B('b_rest8', 'Bedroll', '+8 Rest', 'pillow', { rest: 8 }), B('b_rest6', 'Breathing Practice', '+6 Rest', 'herbs', { rest: 6 }), B('b_rest3', 'Hearty Recipe', '+3 Rest', 'drumstick', { rest: 3 }),
   B('b_mag3', 'Insight', '+3 MAG', 'wand', { mag: 3 }), B('b_mag6', 'Deep Insight', '+6 MAG', 'staff', { mag: 6 }), B('b_mp10', 'Mana Well', '+10 MP', 'potion', { maxMp: 10 }), B('b_mp12', 'Annotated Grimoire', '+12 MP', 'scroll', { maxMp: 12 }),
   B('b_mpr1', 'Still Mind', '+1 MP per turn', 'globe', { mpRegen: 1 }), B('b_regen2', 'Herbal Tonic', '+2 HP per turn', 'herbs', { regen: 2 }),
   B('b_potion', 'Healing Potion', '1 potion: heal 50% below 30%', 'potion', { potions: 1 }), B('b_revive', 'Blessing of Return', 'Revive once at 50% HP', 'ankh', { revives: 1 }),
-  B('b_spd3', 'Marching Song', '+3 SPD', 'boots', { spd: 3 }), B('b_res10', 'Blessing of Warding', '+10 RES', 'amulet', { res: 10 }),
+  B('b_spd3', 'Marching Song', '+3 SPD', 'boots', { spd: 3 }), B('b_res10', 'Blessing of Warding', '+20 MP', 'amulet', { maxMp: 20 }),
   B('b_crit', 'Keen Edge', 'Crit +1', 'dagger', { crit: 1 }), B('b_critx', 'Wicked Edge', '+50% crit damage', 'rapier', { critMult: 0.5 }), B('b_evade', 'Light Step', 'Evade +1', 'boots', { evade: 1 }), B('b_focus', 'Focus Stone', '+4 MAG, +1 MP per turn', 'gem', { mag: 4, mpRegen: 1 }),
   B('b_life', 'Blood Pact', '-15 max HP, +6 ATK, 10% lifesteal', 'fang', { maxHp: -15, atk: 6, lifesteal: 0.1 }), B('b_steal', 'Velvet Kiss', '15% lifesteal', 'fang', { lifesteal: 0.15 }),
   B('b_first', 'Scout Report', 'Always act first', 'spyglass', undefined, undefined, ['firstStrike']), B('b_power', 'Drill: Power Strike', 'Every 3rd attack x3', 'mace', undefined, undefined, ['powerStrike']),

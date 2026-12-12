@@ -18,7 +18,7 @@ const COND = /\b(Burn|Poison|Bleed|Chill|Shock|Mark|Wet|Oil|Confus)/;
 /** Does this item or skill fit the build style? */
 export function fits(m: Mod, style = STYLE): boolean {
   const st = m.stats ?? {}, spell = !!m.flags?.some(f => f.startsWith('sp:'));
-  if (style === 'magic') return spell || (st.mag ?? 0) > 0 || (st.maxMp ?? 0) > 0 || (st.mpRegen ?? 0) > 0 || (st.res ?? 0) > 0;
+  if (style === 'magic') return spell || (st.mag ?? 0) > 0 || (st.maxMp ?? 0) > 0 || (st.mpRegen ?? 0) > 0;
   if (style === 'steel') return !spell && ((st.atk ?? 0) > 0 || (st.def ?? 0) > 0 || (st.maxHp ?? 0) > 0 || (st.spd ?? 0) > 0 || (st.crit ?? 0) > 0 || (st.evade ?? 0) > 0);
   if (style === 'affliction') return COND.test(m.desc);
   return true;

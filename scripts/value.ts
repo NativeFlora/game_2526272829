@@ -11,7 +11,7 @@ const STYLE = process.env.STYLE ?? '';
 const COND = /\b(Burn|Poison|Bleed|Chill|Shock|Mark|Wet|Oil|Confus)/;
 function fits(m: Mod): boolean {
   const st = m.stats ?? {}, spell = !!m.flags?.some(f => f.startsWith('sp:'));
-  if (STYLE === 'magic') return spell || (st.mag ?? 0) > 0 || (st.maxMp ?? 0) > 0 || (st.mpRegen ?? 0) > 0 || (st.res ?? 0) > 0;
+  if (STYLE === 'magic') return spell || (st.mag ?? 0) > 0 || (st.maxMp ?? 0) > 0 || (st.mpRegen ?? 0) > 0;
   if (STYLE === 'steel') return !spell && ((st.atk ?? 0) > 0 || (st.def ?? 0) > 0 || (st.maxHp ?? 0) > 0 || (st.spd ?? 0) > 0 || (st.crit ?? 0) > 0 || (st.evade ?? 0) > 0);
   return COND.test(m.desc);
 }

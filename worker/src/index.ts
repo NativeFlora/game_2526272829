@@ -3,8 +3,10 @@
 // Names with slurs or profanity are stored as "Anonymous" (src/names.ts, shared with the game).
 import { DurableObject } from 'cloudflare:workers';
 import { cleanName } from '../../src/names';
+import { Match } from './match';
+export { Match };
 
-interface Env { DAY: DurableObjectNamespace<Day> }
+interface Env { DAY: DurableObjectNamespace<Day>; MATCH: DurableObjectNamespace<Match> }
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const MAX_RUN = 20_000;      // bytes of JSON per run
@@ -15,6 +17,11 @@ const CORS = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods
 const json = (body: unknown, status = 200, extra: Record<string, string> = {}) =>
   new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json', ...CORS, ...extra } });
 
+/** A vs match's dungeon: a random past day (2020 onwards), so nobody has a daily-board head start on it. */
+function vsDate() {
+  const days = Math.floor((Date.now() - Date.UTC(2020, 0, 1)) / 864e5) - 1;
+  return new Date(Date.UTC(2020, 0, 1) + (crypto.getRandomValues(new Uint32Array(1))[0] % days) * 864e5).toISOString().slice(0, 10);
+}
 function today(offset = 0) { return new Date(Date.now() + offset * 864e5).toISOString().slice(0, 10); }
 async function sha(s: string) {
   const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s));
@@ -44,6 +51,23 @@ export default {
   async fetch(req: Request, env: Env): Promise<Response> {
     const url = new URL(req.url);
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: CORS });
+    // Vs: POST /vs {pid, name} opens a match and returns its 6-digit code; GET /vs/<code>/ws joins it (WebSocket).
+    if (url.pathname === '/vs' && req.method === 'POST') {
+      let pid: unknown, name: unknown;
+      try { ({ pid, name } = JSON.parse(await req.text())); } catch { return json({ error: 'bad json' }, 400); }
+      if (typeof pid !== 'string' || !/^[0-9a-f]{16,64}$/.test(pid)) return json({ error: 'bad player' }, 400);
+      const date = vsDate();
+      for (let k = 0; k < 8; k++) {
+        const code = String(100000 + (crypto.getRandomValues(new Uint32Array(1))[0] % 900000));
+        if (await env.MATCH.get(env.MATCH.idFromName(code)).create(code, date, pid, String(name ?? ''))) return json({ code, date }, 201);
+      }
+      return json({ error: 'busy' }, 503);
+    }
+    const vs = url.pathname.match(/^\/vs\/(\d{6})\/ws$/);
+    if (vs) {
+      if (req.headers.get('Upgrade') !== 'websocket') return json({ error: 'expected websocket' }, 426);
+      return env.MATCH.get(env.MATCH.idFromName(vs[1])).fetch(req);
+    }
     if (url.pathname !== '/runs') return json({ error: 'not found' }, 404);
 
     if (req.method === 'GET') {

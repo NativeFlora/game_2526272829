@@ -1,7 +1,7 @@
 // Measures how fast strong builds grow in infinite mode: a greedy shopper plays every class, and after each room
 // its power is the largest HP x damage scale of room 6 it can beat. Usage: npm run infinite -- [rooms=30] [days=6]
-import { newRun, fight, choose, cloneRun, setProbe, buy, levelUp, npcBuy, offerOpen, canLevel, nextLevelCost, costOf, hpOf, heroStats } from '../src/sim';
-import { CLASSES, ITEMS, DAILY_ROOMS as DR } from '../src/data';
+import { newRun, fight, choose, cloneRun, setProbe, buy, levelUp, npcBuy, offerOpen, canLevel, nextLevelCost, heroStats } from '../src/sim';
+import { CLASSES, DAILY_ROOMS as DR } from '../src/data';
 const MAXR = +(process.argv[2] ?? 30), DAYS = +(process.argv[3] ?? 6);
 function power(run: any, it = 7): number {
   const c = cloneRun(run); c.room = DR; c.pending = false; c.dead = false; c.lost = 0; c.mpLost = 0; c.restBar = 0;
