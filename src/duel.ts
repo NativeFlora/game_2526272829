@@ -5,14 +5,14 @@
 // pets, triggers, class ability), fights the other hero's "champion": that hero as a single foe whose numbers come
 // from probing its build:
 //   - offence: its damage per turn against a training dummy (spells, DoTs and reactions included), as one blow that
-//     your DEF (or RES, for a mostly-magic build) reduces;
+//     your DEF reduces (or, for a mostly-magic build, your MP absorbs);
 //   - toughness: how much less HP it loses than its DEF alone explains (evade, barrier, healing, lifesteal...),
 //     folded into its HP;
-//   - its HP as it enters the duel, its DEF, RES and SPD.
+//   - its HP as it enters the duel (plus its MP's worth against a magic attacker), its DEF and SPD.
 // Verdict: the hero who wins their bout while the other loses theirs wins. Both win: the faster kill wins, then more HP
 // left. Both lose: whoever lasted longer, then whoever did more of the champion's HP.
 import { Run, Foe, Build, Choice, fight, heroStats, cloneRun, resume, replay, levelOf, finalScore, Ev } from './sim';
-import { CLASSES, DAILY_ROOMS } from './data';
+import { CLASSES, DAILY_ROOMS, MP_PER_DMG } from './data';
 
 /** The duel's room: rooms 1-4 are the day's, then the two heroes meet. */
 export const DUEL_ROOM = DAILY_ROOMS;
@@ -46,8 +46,7 @@ export function probe(run: Run): Probe {
   const a = cloneRun(run);
   const off = fight(a, false, { foes: [dummy(1e7, 0, s.spd)], maxRounds: PROBE_ROUNDS });
   const dpt = off.dealt / Math.max(1, off.rounds);
-  // magic-leaning builds hit RES: the bigger of MAG and ATK decides
-  const magic = s.mag > s.atk;
+  const magic = magicLean(run);
   const b = cloneRun(run);
   b.lost = 0; b.mpLost = 0; b.restBar = undefined;
   const hit = Math.max(1, Math.round(s.maxHp * 0.12));
@@ -57,16 +56,19 @@ export function probe(run: Run): Probe {
   return { dpt, magic, tough };
 }
 
-/** A hero as a single foe for the other hero to fight. */
-export function champion(run: Run, name: string, p = probe(run)): Foe {
+/** Magic-leaning builds deal magic blows: the bigger of MAG and ATK decides. */
+export const magicLean = (run: Run) => { const { stats: s } = heroStats(run.day, run.owned); return s.mag > s.atk; };
+/** A hero as a single foe for the other hero to fight. vsMagic: the attacker is magic-leaning, so the champion's MP
+ *  soaks its blows as a hero's would (MP_PER_DMG MP per point). */
+export function champion(run: Run, name: string, vsMagic: boolean, p = probe(run)): Foe {
   const { stats: s } = heroStats(run.day, run.owned);
-  const cur = Math.max(1, s.maxHp - run.lost + (run.restBar ?? 0));
+  const cur = Math.max(1, s.maxHp - run.lost + (run.restBar ?? 0) + (vsMagic ? s.maxMp / MP_PER_DMG / 2 : 0));
   const hp = Math.round(cur * p.tough * DUEL_PACE), maxHp = Math.max(hp, Math.round(s.maxHp * p.tough * DUEL_PACE));
   const blow = Math.max(1, Math.round(p.dpt / DUEL_PACE));
   return {
     ch: '@', name, kind: `hero:${run.cls}`, hp, maxHp,
-    // the blow lands through your DEF (or RES): add the defence a dummy never had, so DEF still matters but not twice
-    atk: p.magic ? 0 : blow, mag: p.magic ? blow : 0, def: s.def, res: s.res, spd: s.spd,
+    // the blow lands through your DEF (or MP): add the defence a dummy never had, so DEF still matters but not twice
+    atk: p.magic ? 0 : blow, mag: p.magic ? blow : 0, def: s.def, res: 0, spd: s.spd,
     abil: p.magic ? ['ethereal'] : [], boss: true, art: [],
   };
 }
@@ -81,7 +83,7 @@ export interface Bout {
 }
 /** One hero against the other's champion, recorded for the arena. */
 export function bout(me: Run, opp: Run, oppName: string, myName: string): Bout {
-  const champ = champion(opp, oppName);
+  const champ = champion(opp, oppName, magicLean(me));
   const r = cloneRun(me);
   const clsName = CLASSES.find(c => c.id === opp.cls)?.name ?? 'hero';
   const res = fight(r, true, { foes: [champ], maxRounds: DUEL_ROUNDS, intro: `The duel. ${oppName} the ${clsName} steps up to face ${myName}!` });

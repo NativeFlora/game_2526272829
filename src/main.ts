@@ -11,7 +11,7 @@ import { MOD_ELEM, ELEM_COLOR } from './content';
 import { spellOf, itemSprite, skillSprite, coinSprite, starSprite, classSprite, monsterSprite, shapeSprite, kNpc } from './sprites';
 import { boonIcon, levelText, Offer } from './npc';
 import { boardDb, boardUid } from './board';
-import { duel as runDuel, Duel, DUEL_ROOM, champion, sideLine } from './duel';
+import { duel as runDuel, Duel, DUEL_ROOM, champion, magicLean, sideLine } from './duel';
 import { VsLink, VsState, VsDuelMsg, hostMatch, vsOnline } from './vsnet';
 
 import { kArena, kWall } from './kenney';
@@ -374,7 +374,7 @@ const KW_ALM: Record<string, [string, string]> = {};
   KW_ALM.Frozen = KW_ALM.frozen = ['cond', 'frozen'];
   for (const r of REACTIONS) KW_ALM[r[0]] = ['react', almSlug(r[0])];
   const t = (e: string) => ['terms', almSlug(e)] as [string, string];
-  Object.assign(KW_ALM, { HP: t('HP'), MP: t('MP'), ATK: t('ATK / DEF'), DEF: t('ATK / DEF'), MAG: t('MAG / RES'), RES: t('MAG / RES'), SPD: t('SPD'),
+  Object.assign(KW_ALM, { HP: t('HP'), MP: t('MP'), ATK: t('ATK / DEF'), DEF: t('ATK / DEF'), MAG: t('MAG'), RES: t('MAG'), SPD: t('SPD'),
     Crit: t('Crit'), crit: t('Crit'), Crits: t('Crit'), Evade: t('Evade'), Evades: t('Evade'), barrier: t('Barrier'), Barrier: t('Barrier'), Reflect: t('Reflect'),
     Execute: t('Execute'), Rest: t('Rest'), Spell: t('Spell rotation'), Splash: t('Splash'), Lifesteal: t('Lifesteal'), Overkill: t('Overkill'),
     Battered: t('Battered'), 'Battle start': t('Battle start'), gold: t('Gold'), Gold: t('Gold'), XP: t('XP') });
@@ -436,8 +436,8 @@ function inlineTips(root: HTMLElement) {
 }
 
 const STAT_TIP: Record<string, string> = {
-  HP: 'Health. Carries over.', MP: 'Spell fuel. Refills each room.',
-  ATK: 'Weapon damage.', DEF: 'Blocks physical.', MAG: 'Spell power.', RES: 'Blocks magic.',
+  HP: 'Health. Carries over.', MP: 'Spell fuel, and a barrier against magic. Refills each room.',
+  ATK: 'Weapon damage.', DEF: 'Blocks physical.', MAG: 'Spell power.',
   SPD: 'Turn order. Each 10 SPD ahead = an extra turn.', CRIT: 'Crit counter.', EVADE: 'Evade counter.', REST: 'HP back after each room.',
 };
 const countTip = (rating: number) => {
@@ -483,9 +483,9 @@ const myStats = (r: Run = run) => { const [b, t] = statPair(r); return statGrid(
 function statGrid(s: StatSet, base?: StatSet, graded = false, from?: StatSet) {
   const cells: [string, string, string][] = [
     ['HP', `${s.maxHp}`, 'hp'], ['MP', `${s.maxMp}`, 'mp'], ['ATK', `${s.atk}`, ''], ['DEF', `${s.def}`, ''],
-    ['MAG', `${s.mag}`, 'mag'], ['RES', `${s.res}`, ''], ['SPD', `${s.spd}`, ''], ['CRIT', plus(s.crit), ''], ['EVADE', plus(s.evade), ''], ['REST', `${s.rest}`, 'rest'],
+    ['MAG', `${s.mag}`, 'mag'], ['SPD', `${s.spd}`, ''], ['CRIT', plus(s.crit), ''], ['EVADE', plus(s.evade), ''], ['REST', `${s.rest}`, 'rest'],
   ];
-  const key: Record<string, keyof typeof s> = { HP: 'maxHp', MP: 'maxMp', ATK: 'atk', DEF: 'def', MAG: 'mag', RES: 'res', SPD: 'spd', CRIT: 'crit', EVADE: 'evade', REST: 'rest' };
+  const key: Record<string, keyof typeof s> = { HP: 'maxHp', MP: 'maxMp', ATK: 'atk', DEF: 'def', MAG: 'mag', SPD: 'spd', CRIT: 'crit', EVADE: 'evade', REST: 'rest' };
   const up = (k: string) => (base && (s[key[k]] as number) > (base[key[k]] as number) ? ' up' : '');
   const gr = (k: string) => (graded ? ' ' + grade(key[k], s[key[k]] as number) : '');
   const totOf = (k: string) => {
@@ -649,7 +649,7 @@ const HERO_COND_TIP: Record<string, string> = {
 const ABILITY_TIP: Record<string, string> = {
   swift: 'Evades every 6th hit.', poison: 'Hits Poison you.', drain: 'Heals half its damage.',
   regen: 'Heals 4% HP a turn.', enrage: '+50% damage below half HP.', bolt: 'Magic bolt every 3rd turn.',
-  heal: 'Heals an ally every 3rd turn.', breath: 'Fire breath every 4th turn.', ethereal: 'Magic attacks. No evading.', arcane: 'Its blows are magic: RES blocks them.',
+  heal: 'Heals an ally every 3rd turn.', breath: 'Fire breath every 4th turn.', ethereal: 'Magic attacks. No evading.', arcane: 'Its blows are magic: your MP absorbs them.',
   armored: 'Very high DEF.',
   track: 'Hits leave you Tracked. From room 20.',
   venom: 'Battle start: Poison 3 on you.', scorch: 'Battle start: Burn 4 on you.', zap: 'Shock 2 on you every 3rd turn.',
@@ -1052,7 +1052,7 @@ const STATUS_SHORT: Partial<Record<Status, string>> = {
 const HERO_BADGE: Record<string, [string, string, string]> = {
   barrier: ['🛡', '#7ad4ff', 'Barrier: soaks damage before HP.'], poison: ['☠', '#8ae05a', 'Poisoned: lose this much HP each turn.'],
   atk: ['⚔', '#ff8a5a', 'ATK changed this room.'], def: ['⛨', '#c8c8b0', 'DEF changed this room.'], mag: ['✦', '#c8a0ff', 'MAG changed this room.'],
-  res: ['◈', '#7ad4ff', 'RES changed this room.'], spd: ['»', '#6ee87a', 'SPD changed this room.'],
+  spd: ['»', '#6ee87a', 'SPD changed this room.'],
   hbleed: ['🩸', '#ff5a7a', 'Bleeding: lose this much HP each turn, then one less.'], hmark: ['◎', '#ff5ad0', 'Marked: you take +10% damage per stack.'],
   hburn: ['🔥', '#ff8a3c', 'Burning: lose this much HP each turn, then it halves.'], hchill: ['❄', '#8ae0ff', 'Chilled: -1 SPD per stack, one fades each turn.'],
   hshock: ['ϟ', '#fee761', 'Shocked: lose 2 HP per stack each turn, then one less.'],
@@ -1065,7 +1065,7 @@ function hudStats(changes: string[]) {
   const b = hudBase ?? (hudBase = heroStats(view.run.day, view.run.owned).stats);
   const d: Record<string, number> = {}; changes.forEach(t => { const m = /^([a-z]+)([+-]\d+)$/.exec(t); if (m) d[m[1]] = +m[2]; });
   const cell = (k: string, label: string, v: number, sign = false) => { const x = d[k] ?? 0, n = v + x; return `<span class="${x > 0 ? 'up' : x < 0 ? 'dn' : ''}"><i>${label}</i>${sign && n > 0 ? '+' : ''}${n}</span>`; };
-  return cell('atk', 'ATK', b.atk) + cell('def', 'DEF', b.def) + cell('mag', 'MAG', b.mag) + cell('res', 'RES', b.res) + cell('spd', 'SPD', b.spd) + cell('crit', 'Crit', b.crit, true) + cell('evade', 'Evade', b.evade, true);
+  return cell('atk', 'ATK', b.atk) + cell('def', 'DEF', b.def) + cell('mag', 'MAG', b.mag) + cell('spd', 'SPD', b.spd) + cell('crit', 'Crit', b.crit, true) + cell('evade', 'Evade', b.evade, true);
 }
 function heroBadgeHtml(hs: string) {
   return hs.split(' ').filter(Boolean).map(t => {
@@ -1600,10 +1600,10 @@ function htmlVsEnd() {
     const b = d ? (side === 0 ? d.a : d.b) : null, r = d ? (side === 0 ? d.ra : d.rb) : null;
     const who = side === me ? name : o.name, them = side === me ? o.name : name;
     if (!r) return '';
-    const champ = d && b ? champion(side === 0 ? d.rb : d.ra, them) : null;
+    const champ = d && b ? champion(side === 0 ? d.rb : d.ra, them, magicLean(side === 0 ? d.ra : d.rb)) : null;
     return `<div class="card"><h2>${h(who)}</h2><p class="mute vs-keep">${h(sideLine(r))}</p>
       ${b ? `<p class="vs-keep">${b.won ? `Beat ${h(them)}'s champion in <b>${b.rounds}</b> rounds with ${Math.round(b.hpLeft * 100)}% HP left.` : b.timeout ? `Ran out of time after ${b.rounds} rounds, ${Math.round(b.dmg * 100)}% of the way through ${h(them)}'s champion.` : `Fell to ${h(them)}'s champion after <b>${b.rounds}</b> rounds, ${Math.round(b.dmg * 100)}% of the way through it.`}</p>
-      ${champ ? `<p class="mute small vs-keep">${h(them)}'s champion: ${champ.hp} HP, ${champ.atk || champ.mag} per blow (${champ.mag ? 'magic' : 'physical'}), ${champ.def} DEF, ${champ.res} RES, ${champ.spd} SPD.</p>` : ''}
+      ${champ ? `<p class="mute small vs-keep">${h(them)}'s champion: ${champ.hp} HP, ${champ.atk || champ.mag} per blow (${champ.mag ? 'magic' : 'physical'}), ${champ.def} DEF, ${champ.spd} SPD.</p>` : ''}
       <button data-act="vswatch:${side === me ? 'me' : 'opp'}">${side === me ? 'Watch your bout' : `Watch ${h(o.name)}'s bout`}</button>` : `<p>${r.dead ? `Fell in room ${r.room + 1}.` : 'Reached the duel.'}</p>`}</div>`;
   };
   return `<section class="hero-band ${cls}"><h1>${h(head)}</h1><p class="lede vs-keep">${h(why)}</p></section>
@@ -1701,11 +1701,11 @@ function almanacHtml(page = almPage) {
   const keyRows = keys.map(m => row(`${m.name}${ITEMS.includes(m) ? '' : ' (skill)'}`, m.desc, '', ELEM_COLOR[MOD_ELEM[m.id] ?? ''] ?? elemOfMod(m))).join('');
   const terms: [string, string][] = [
     ['HP', 'Health. It does not refill between rooms: only Rest, healing and the Heal reward bring it back.'],
-    ['MP', 'Mana for spells. Refills after each room.'],
+    ['MP', 'Mana for spells, and your guard against magic: each point of magic damage drains 2 MP before it reaches your HP. Refills after each room.'],
     ['Gold', `Buys items, NPC offers and upgrades. Each unspent gold adds ${SCORE.gold} to your score at the end (100 gold is worth about one kill).`],
     ['XP', 'Buys skills, spells and levels. Unspent XP is worth nothing at the end, so spend it.'],
     ['ATK / DEF', 'Weapon damage, and physical damage you shrug off per hit.'],
-    ['MAG / RES', 'Spell power, and magic damage you shrug off per hit.'],
+    ['MAG', 'Spell power. Foes have RES, which shrugs off that much of each spell.'],
     ['SPD', 'Turn order. Battles run in rounds and you act once a round. Each foe is compared with you alone: every full 10 SPD it has over you gives it one more action a round (8 vs 28: three), and every full 10 you have over it makes it wait a round longer. Within 10 you go one for one, the faster side first. Chill takes 1 SPD per stack; armour costs SPD (see Armour).'],
     ['Crit', 'A counter, not a chance: Crit +1 crits every 6th hit, +2 every 5th, up to +5 every 2nd. Past +5 it flips: +6 crits twice in a row, then misses one. Crit damage is 2x.'],
     ['Crit damage', 'Crits deal 2x. "+50% crit damage" makes it 2.5x.'],
@@ -1721,7 +1721,7 @@ function almanacHtml(page = almPage) {
     ['Barrier', 'Soaks damage before HP until the battle ends. A fully soaked blow doesn\'t count as being hurt.'],
     ['Enemy edges', 'Each kind of foe has one edge: harder hits, a thicker hide, more speed, or a condition on hit (only an evade stops it).'],
     ['Armour', 'Gear with DEF costs SPD: -1 under 10 DEF, -2 at 10+. Slow down enough and fast foes strike twice.'],
-    ['Battered', 'Each hit from a fast foe wears 10% off your DEF and RES until your next turn.'],
+    ['Battered', 'Each hit from a fast foe wears 10% off your DEF until your next turn.'],
     ['Battle start', 'Happens before anyone acts. Its stat boosts last 5 turns.'],
     ['Potion / Revive', 'A potion heals 50% below 30% HP. A revive brings you back at 50%. Each is used up.'],
     ['Level', 'Bought with xp outside a fight. Raises every stat.'],

@@ -7,7 +7,7 @@ const dmg = (src: Src, x: number, to: Who = 'target', magic = false): Act => ({ 
 const heal = (src: Src, x: number): Act => ({ k: 'heal', src, x });
 const bar = (src: Src, x: number): Act => ({ k: 'bar', src, x });
 const mp = (n: number): Act => ({ k: 'mp', n });
-const buff = (stat: 'atk' | 'mag' | 'def' | 'res' | 'spd', n: number): Act => ({ k: 'buff', stat, n });
+const buff = (stat: 'atk' | 'mag' | 'def' | 'spd', n: number): Act => ({ k: 'buff', stat, n });
 const gold = (n: number): Act => ({ k: 'gold', n });
 const weaken = (stat: 'atk' | 'def' | 'mag' | 'res' | 'spd', n: number, to: Who = 'target'): Act => ({ k: 'weaken', stat, n, to });
 const delay = (n: number, to: Who = 'target'): Act => ({ k: 'delay', n, to });
@@ -100,7 +100,7 @@ export const NEW_ITEMS: Mod[] = [
   I('skates', 'Ice Skates', 33, '+5 SPD. Hits on chilled foes deal +40% ATK', 'frost', ['boots', pal('frost')], { stats: { spd: 5 }, fx: [vs('hit', 'chill', dmg('atk', 0.4))] }),
   I('penguin', 'Pet Penguin', 42, 'Each turn it slides into the strongest foe: -2 SPD and Chill 1', 'frost', ['penguin', ['#2a3a5a', '#141c2e', '#f4f8ff', '#ffb03a']], { fx: [pet('Your penguin slides', weaken('spd', 2, 'highest'), st('chill', 1, 'highest'))] }),
   I('sling', 'Snowball Sling', 45, 'Hits deal +3 per Chill on the target', 'frost', ['sling', pal('frost')], { spec: ['snowball'] }),
-  I('yeti', 'Yeti Fur', 51, '+40 HP, +6 RES. Blocks Chill 2 the attacker', 'frost', ['cloak', ['#f4f8ff', '#a0b8d0', '#ffffff', '#8ae0ff']], { stats: { maxHp: 40, res: 6 }, fx: [on('block', st('chill', 2))] }),
+  I('yeti', 'Yeti Fur', 51, '+40 HP, +12 MP. Blocks Chill 2 the attacker', 'frost', ['cloak', ['#f4f8ff', '#a0b8d0', '#ffffff', '#8ae0ff']], { stats: { maxHp: 40, maxMp: 12 }, fx: [on('block', st('chill', 2))] }),
   I('frostcharm', 'Frostbite Charm', 57, 'Frozen foes take +150% from hits instead of +50%', 'frost', ['amulet', pal('frost')], { spec: ['frostbite'] }),
   I('rime', 'Rime Mail', 63, '+12 DEF. When hurt: Chill 2 the attacker', 'frost', ['armor', pal('frost')], { stats: { def: 12 }, fx: [on('hurt', st('chill', 2))] }),
   I('glacieraxe', 'Glacier Axe', 69, '+20 ATK, -2 SPD. Hits Chill 2', 'frost', ['axe', pal('frost')], { stats: { atk: 20, spd: -2 }, fx: [on('hit', st('chill', 2))] }),
@@ -145,7 +145,7 @@ export const NEW_ITEMS: Mod[] = [
   I('slime', 'Pet Slime', 36, 'Each turn it gums up the strongest foe: -2 SPD and Wet 1', 'water', ['slime', ['#5ad0ff', '#2a7ab0', '#d0f4ff', '#ffffff']], { fx: [pet('Your slime boings', weaken('spd', 2, 'highest'), st('wet', 1, 'highest'))] }),
   I('bubblewand', 'Bubble Wand', 39, '+4 MAG. Blocks blow bubbles: Wet 2 to all', 'water', ['wand', pal('water')], { stats: { mag: 4 }, fx: [on('block', st('wet', 2, 'all'))] }),
   I('tidecharm', 'Tide Charm', 45, 'Wet foes take +20% damage', 'water', ['shell', pal('pink')], { spec: ['tidal'] }),
-  I('divinghelm', 'Diving Helm', 51, '+8 DEF, +8 RES. Battle start: Wet 2 to all', 'water', ['helm', ['#e0a040', '#8a5a20', '#bfe8ff', '#4ab0ff']], { stats: { def: 8, res: 8 }, fx: [on('start', st('wet', 2, 'all'))] }),
+  I('divinghelm', 'Diving Helm', 51, '+8 DEF, +16 MP. Battle start: Wet 2 to all', 'water', ['helm', ['#e0a040', '#8a5a20', '#bfe8ff', '#4ab0ff']], { stats: { def: 8, maxMp: 16 }, fx: [on('start', st('wet', 2, 'all'))] }),
   I('trident', 'Trident', 60, '+12 ATK. Hits Wet 2', 'water', ['trident', pal('water')], { stats: { atk: 12 }, fx: [on('hit', st('wet', 2))] }),
   // oil
   I('oilflask', 'Oil Flask', 18, 'Battle start: Oil 2 to all', 'oil', ['flask', pal('oil')], { fx: [on('start', st('oil', 2, 'all'))] }),
@@ -225,7 +225,7 @@ export const NEW_SKILLS: Mod[] = [
   K('wildfire', 'Wildfire', 12, 'Each turn: Burn 1 to all foes, and Burn 1 on you', 'fire', 'flame', { fx: [on('turn', st('burn', 1, 'all'), self('burn', 1))] }),
   // frost
   K('frosttouch', 'Frost Touch', 12, 'Hits Chill 1', 'frost', 'flake', { fx: [on('hit', st('chill', 1))] }),
-  K('coldheart', 'Cold Heart', 15, '+4 RES. When hurt: Chill 2 the attacker', 'frost', 'heart', { stats: { res: 4 }, fx: [on('hurt', st('chill', 2))] }),
+  K('coldheart', 'Cold Heart', 15, '+8 MP. When hurt: Chill 2 the attacker', 'frost', 'heart', { stats: { maxMp: 8 }, fx: [on('hurt', st('chill', 2))] }),
   K('snowfight', 'Snowball Fight', 9, 'Hits Chill 1 to all foes. -5 ATK', 'frost', 'orb', { stats: { atk: -5 }, fx: [on('hit', st('chill', 1, 'all'))] }),
   K('icearmor', 'Ice Armor', 18, '+6 DEF. Blocks Chill 3 the attacker', 'frost', 'shield', { stats: { def: 6 }, fx: [on('block', st('chill', 3))] }),
   K('lullaby', 'Lullaby', 21, 'Battle start: Chill 3 to all (so sleepy)', 'frost', 'note', { fx: [on('start', st('chill', 3, 'all'))] }),
@@ -336,7 +336,7 @@ export const MORE_ITEMS: Mod[] = [
   I('brazier', 'Brazier', 33, 'Every 2nd turn: Burn 2 the strongest foe', 'fire', ['lamp', pal('fire')], { fx: [nth('turn', 2, st('burn', 2, 'highest'))] }),
   I('flamewhip', 'Flame Whip', 48, '+8 ATK. Hits Burn 1 to all', 'fire', ['whip', pal('fire')], { stats: { atk: 8 }, fx: [on('hit', st('burn', 1, 'all'))] }),
   I('scorchmail', 'Scorched Mail', 54, '+12 DEF. Blocks Burn 4 the attacker', 'fire', ['armor', pal('fire')], { stats: { def: 12 }, fx: [on('block', st('burn', 4))] }),
-  I('dragonscale', 'Dragon Scale', 57, '+10 DEF, +6 RES. When hurt: Burn 3 to all', 'fire', ['shell', pal('fire')], { stats: { def: 10, res: 6 }, fx: [on('hurt', st('burn', 3, 'all'))] }),
+  I('dragonscale', 'Dragon Scale', 57, '+10 DEF, +12 MP. When hurt: Burn 3 to all', 'fire', ['shell', pal('fire')], { stats: { def: 10, maxMp: 12 }, fx: [on('hurt', st('burn', 3, 'all'))] }),
   I('magmacore', 'Magma Core', 63, '+30 HP. Each turn: Burn 1 to all, heal 2', 'fire', ['globe', pal('fire')], { stats: { maxHp: 30 }, fx: [on('turn', st('burn', 1, 'all'), heal('flat', 2))] }),
   I('cinderaxe', 'Cinder Axe', 72, '+18 ATK, -4 SPD. Hits on burning foes deal +40% ATK', 'fire', ['axe', pal('fire')], { stats: { atk: 18, spd: -4 }, fx: [vs('hit', 'burn', dmg('atk', 0.4))] }),
   // frost
@@ -352,7 +352,7 @@ export const MORE_ITEMS: Mod[] = [
   I('battery', 'Battery', 21, '+10 MP. Every 3rd turn: Shock 2 to all', 'storm', ['coil', pal('storm')], { stats: { maxMp: 10 }, fx: [nth('turn', 3, st('shock', 2, 'all'))] }),
   I('conductor', 'Conductor Rod', 33, 'Hits on wet foes Shock 2', 'storm', ['rod', pal('storm')], { fx: [vs('hit', 'wet', st('shock', 2))] }),
   I('eel', 'Pet Eel', 42, 'Each turn it zaps the strongest foe: Shock 2 and -1 SPD', 'storm', ['fish', pal('storm')], { fx: [pet('Your eel zaps', st('shock', 2, 'highest'), weaken('spd', 1, 'highest'))] }),
-  I('stormhelm', 'Storm Helm', 48, '+8 RES. Battle start: Shock 3 to all', 'storm', ['helm', pal('storm')], { stats: { res: 8 }, fx: [on('start', st('shock', 3, 'all'))] }),
+  I('stormhelm', 'Storm Helm', 48, '+16 MP. Battle start: Shock 3 to all', 'storm', ['helm', pal('storm')], { stats: { maxMp: 16 }, fx: [on('start', st('shock', 3, 'all'))] }),
   I('capacitor', 'Capacitor', 51, 'Every reaction: Shock 2 to all', 'storm', ['gem', pal('storm')], { fx: [on('react', st('shock', 2, 'all'))] }),
   I('voltblade', 'Volt Blade', 60, '+10 ATK. Crits Shock 4 to all', 'storm', ['sword', pal('storm')], { stats: { atk: 10 }, fx: [on('crit', st('shock', 4, 'all'))] }),
   I('thundercrown', 'Thunder Crown', 78, '+8 MAG, +10 MP. Each turn: Shock 1 to all', 'storm', ['crown', pal('storm')], { stats: { mag: 8, maxMp: 10 }, fx: [on('turn', st('shock', 1, 'all'))] }),
@@ -381,7 +381,7 @@ export const MORE_ITEMS: Mod[] = [
   I('tidering', 'Tide Ring', 39, '+4 MAG. Your spells Wet 1 to all', 'water', ['ring', pal('water')], { stats: { mag: 4 }, fx: [on('cast', st('wet', 1, 'all'))] }),
   I('mistcloak', 'Mist Cloak', 45, 'Evade +1. Evades Wet 2 to all', 'water', ['cloak', pal('water')], { stats: { evade: 1 }, fx: [on('evade', st('wet', 2, 'all'))] }),
   I('octopus', 'Pet Octopus', 48, 'Each turn it inks the strongest foe: -2 ATK, -2 MAG and Wet 1', 'water', ['slime', pal('violet')], { fx: [pet('Your octopus inks', weaken('atk', 2, 'highest'), weaken('mag', 2, 'highest'), st('wet', 1, 'highest'))] }),
-  I('coralarmor', 'Coral Armor', 54, '+10 DEF, +4 RES. When hurt: Wet 2 the attacker', 'water', ['armor', pal('pink')], { stats: { def: 10, res: 4 }, fx: [on('hurt', st('wet', 2))] }),
+  I('coralarmor', 'Coral Armor', 54, '+10 DEF, +8 MP. When hurt: Wet 2 the attacker', 'water', ['armor', pal('pink')], { stats: { def: 10, maxMp: 8 }, fx: [on('hurt', st('wet', 2))] }),
   I('harpoon', 'Harpoon', 57, '+12 ATK. Battle start: 1x ATK + Wet 2 to the strongest foe', 'water', ['trident', pal('water')], { stats: { atk: 12 }, fx: [on('start', dmg('atk', 1, 'highest'), st('wet', 2, 'highest'))] }),
   // oil
   I('tarpot', 'Tar Pot', 24, 'When hurt: Oil 2 the attacker', 'oil', ['jar', pal('oil')], { fx: [on('hurt', st('oil', 2))] }),
@@ -415,7 +415,7 @@ export const MORE_ITEMS: Mod[] = [
   I('cushion', 'Feather Cushion', 18, '+6 Rest. When hurt: heal 2', 'guard', ['pillow', pal('glass')], { stats: { rest: 6 }, fx: [on('hurt', heal('flat', 2))] }),
   I('gambeson', 'Gambeson', 27, '+25 HP, +4 DEF', 'guard', ['robe', pal('steel')], { stats: { maxHp: 25, def: 4 } }),
   I('kiteshield', 'Kite Shield', 39, '+10 DEF. Blocks: 6 barrier', 'guard', ['tower', pal('steel')], { stats: { def: 10 }, fx: [on('block', bar('flat', 6))] }),
-  I('wardstone', 'Ward Stone', 45, '+4 RES. Each turn: 2 barrier', 'guard', ['stone', pal('glass')], { stats: { res: 4 }, fx: [on('turn', bar('flat', 2))] }),
+  I('wardstone', 'Ward Stone', 45, '+8 MP. Each turn: 2 barrier', 'guard', ['stone', pal('glass')], { stats: { maxMp: 8 }, fx: [on('turn', bar('flat', 2))] }),
   I('thornshield', 'Thorn Shield', 51, '+8 DEF. Blocks Bleed 3 the attacker', 'guard', ['buckler', pal('green')], { stats: { def: 8 }, fx: [on('block', st('bleed', 3))] }),
   I('guardidol', 'Guardian Idol', 60, 'First drop under 50% HP each battle: 40 barrier', 'guard', ['idol', pal('gold')], { fx: [on('low', bar('flat', 40))] }),
   I('fortress', 'Fortress Plate', 78, '+20 DEF, +30 HP, -3 SPD', 'guard', ['plate', pal('steel')], { stats: { def: 20, maxHp: 30, spd: -3 } }),
@@ -430,7 +430,7 @@ export const MORE_ITEMS: Mod[] = [
   // mana & life
   I('manacrystal', 'Mana Crystal', 24, '+14 MP', 'mana', ['gem', pal('violet')], { stats: { maxMp: 14 } }),
   I('wizardhat', 'Wizard Hat', 30, '+5 MAG, +8 MP', 'mana', ['hood', pal('violet')], { stats: { mag: 5, maxMp: 8 } }),
-  I('moonamulet', 'Moon Amulet', 36, '+4 MAG, +4 RES. Each turn: +1 MP', 'mana', ['amulet', pal('glass')], { stats: { mag: 4, res: 4 }, fx: [on('turn', mp(1))] }),
+  I('moonamulet', 'Moon Amulet', 36, '+4 MAG, +8 MP. Each turn: +1 MP', 'mana', ['amulet', pal('glass')], { stats: { mag: 4, maxMp: 8 }, fx: [on('turn', mp(1))] }),
   I('spellbook', 'Spellbook', 45, '+8 MAG, +10 MP', 'mana', ['scroll', pal('violet')], { stats: { mag: 8, maxMp: 10 } }),
   I('arcaneorb', 'Arcane Orb', 54, '+6 MAG. Your spells deal 0.3x MAG to all (magic)', 'mana', ['globe', pal('violet')], { stats: { mag: 6 }, fx: [on('cast', dmg('mag', 0.3, 'all', true))] }),
   I('runestaff', 'Rune Staff', 63, '+12 MAG. Every 2nd spell: +3 MP', 'mana', ['staff', pal('violet')], { stats: { mag: 12 }, fx: [nth('cast', 2, mp(3))] }),
@@ -456,7 +456,7 @@ export const MORE_ITEMS: Mod[] = [
   I('bloodpact', 'Blood Pact', 36, '+30 max HP. Each turn: Bleed 1 on you', 'blood', ['amulet', pal('blood')], { stats: { maxHp: 30 }, fx: [on('turn', self('bleed', 1))] }),
   I('hunterhood', "Hunter's Hood", 40, '+5 SPD, +3 Crit. Battle start: Mark 2 on you', 'hunt', ['hood', pal('hunt')], { stats: { spd: 5, crit: 3 }, fx: [on('start', self('mark', 2))] }),
   I('lodestone', 'Lodestone Shield', 38, '+14 DEF, -4 SPD', 'guard', ['buckler', pal('steel')], { stats: { def: 14, spd: -4 } }),
-  I('glasshalo', 'Glass Halo', 44, '+10 MAG, +6 RES. Battle start: you are Tracked', 'odd', ['crown', pal('glass')], { stats: { mag: 10, res: 6 }, fx: [on('start', self('tracked', 1))] }),
+  I('glasshalo', 'Glass Halo', 44, '+10 MAG, +12 MP. Battle start: you are Tracked', 'odd', ['crown', pal('glass')], { stats: { mag: 10, maxMp: 12 }, fx: [on('start', self('tracked', 1))] }),
 ];
 
 export const MORE_SKILLS: Mod[] = [
@@ -478,7 +478,7 @@ export const MORE_SKILLS: Mod[] = [
   // fire
   K('sparks', 'Sparks', 9, 'Each spell: Burn 2 to all foes, and Burn 1 on you', 'fire', 'sparkle', { fx: [on('cast', st('burn', 2, 'all'), self('burn', 1))] }),
   K('firewalk', 'Fire Walk', 15, '+3 SPD. Evades Burn 3 the attacker', 'fire', 'wing', { stats: { spd: 3 }, fx: [on('evade', st('burn', 3))] }),
-  K('fireward', 'Fire Ward', 18, '+6 RES. Blocks Burn 3 the attacker', 'fire', 'shield', { stats: { res: 6 }, fx: [on('block', st('burn', 3))] }),
+  K('fireward', 'Fire Ward', 18, '+12 MP. Blocks Burn 3 the attacker', 'fire', 'shield', { stats: { maxMp: 12 }, fx: [on('block', st('burn', 3))] }),
   K('ashheart', 'Ash Heart', 18, 'When a burning foe falls: heal 6', 'fire', 'heart', { fx: [vs('kill', 'burn', heal('flat', 6))] }),
   K('blaze', 'Blaze', 21, 'Every 2nd turn: Burn 2 the weakest foe', 'fire', 'flame', { fx: [nth('turn', 2, st('burn', 2, 'lowest'))] }),
   K('scorch', 'Scorch', 24, 'Every reaction: Burn 2', 'fire', 'burst', { fx: [on('react', st('burn', 2))] }),
@@ -540,7 +540,7 @@ export const MORE_SKILLS: Mod[] = [
   K('jest', 'Jest', 15, 'Battle start: Shock 2 the weakest foe', 'mind', 'note', { fx: [on('start', st('shock', 2, 'lowest'))] }),
   K('taunt', 'Taunt', 8, 'When hurt: +2 DEF this battle. Battle start: Mark 2 on you', 'mind', 'fist', { fx: [on('hurt', buff('def', 2)), on('start', self('mark', 2))] }),
   K('illusion', 'Illusion', 21, 'Evades Shock 2 the attacker', 'mind', 'wing', { fx: [on('evade', st('shock', 2))] }),
-  K('dazzle', 'Dazzle', 10, 'Battle start: Shock 2 and -2 ATK on every foe. -5 RES', 'mind', 'sparkle', { stats: { res: -5 }, fx: [on('start', st('shock', 2, 'all'), weaken('atk', 2, 'all'))] }),
+  K('dazzle', 'Dazzle', 10, 'Battle start: Shock 2 and -2 ATK on every foe. -10 MP', 'mind', 'sparkle', { stats: { maxMp: -10 }, fx: [on('start', st('shock', 2, 'all'), weaken('atk', 2, 'all'))] }),
   K('bewilder', 'Bewilder', 12, 'Battle start: -4 SPD on every foe', 'mind', 'spiral', { fx: [on('start', weaken('spd', 4, 'all'))] }),
   K('hysteria', 'Hysteria', 24, 'When a foe falls: Shock 2 the strongest foe', 'mind', 'skull', { fx: [on('kill', st('shock', 2, 'highest'))] }),
   K('vertigo', 'Vertigo', 21, 'Every 2nd reaction: Shock 2', 'mind', 'swirl', { fx: [nth('react', 2, st('shock', 2))] }),
@@ -593,7 +593,7 @@ export const WEIRD_ITEMS: Mod[] = [
   I('w_thorncrown', 'Crown of Thorns', 100, '+20 ATK, +20 MAG. Each turn: Bleed 2 on you', 'blood', ['crown', pal('blood')], { stats: { atk: 20, mag: 20 }, fx: [on('turn', self('bleed', 2))] }),
   I('w_hungrysword', 'Hungry Sword', 60, '+30 ATK. Every hit: Bleed 1 on you', 'blood', ['sword', pal('blood')], { stats: { atk: 30 }, fx: [on('hit', self('bleed', 1))] }),
   I('w_volcano', 'Volcano Heart', 45, '+10 MAG. Battle start: Burn 8 to all, and Burn 6 on you', 'fire', ['globe', pal('fire')], { stats: { mag: 10 }, fx: [on('start', st('burn', 8, 'all'), self('burn', 6))] }),
-  I('w_icecoffin', 'Ice Coffin', 60, '+25 DEF, +25 RES. Each turn: Chill 1 on you', 'frost', ['tower', pal('frost')], { stats: { def: 25, res: 25 }, fx: [on('turn', self('chill', 1))] }),
+  I('w_icecoffin', 'Ice Coffin', 60, '+25 DEF, +50 MP. Each turn: Chill 1 on you', 'frost', ['tower', pal('frost')], { stats: { def: 25, maxMp: 50 }, fx: [on('turn', self('chill', 1))] }),
   I('w_lightningrod', 'Lightning Rod', 50, 'Each turn: Shock 3 to all, and Shock 1 on you', 'storm', ['rod', pal('storm')], { fx: [on('turn', st('shock', 3, 'all'), self('shock', 1))] }),
   I('w_censer', 'Plague Censer', 55, 'Each turn: Poison 2 to all. Battle start: Poison 5 on you', 'poison', ['lamp', pal('poison')], { fx: [on('turn', st('poison', 2, 'all')), on('start', self('poison', 5))] }),
   I('w_beggarbowl', "Beggar's Bowl", 30, 'When a foe falls: +6 gold. -10 ATK', 'gold', ['chalice', pal('gold')], { stats: { atk: -10 }, fx: [on('kill', gold(6))] }),
@@ -601,7 +601,7 @@ export const WEIRD_ITEMS: Mod[] = [
   I('w_ancientshell', 'Ancient Shell', 55, 'Each turn: 8 barrier. -8 SPD, -8 ATK', 'guard', ['turtle', pal('green')], { stats: { spd: -8, atk: -8 }, fx: [on('turn', bar('flat', 8))] }),
   I('w_ragemask', 'Rage Mask', 50, '+200% ATK below 50% HP. -10 DEF', 'power', ['mask', pal('blood')], { stats: { rage: 2, def: -10 } }),
   I('w_ghostlantern', 'Ghost Lantern', 45, 'Evade +4. -40 HP', 'odd', ['lamp', pal('glass')], { stats: { evade: 4, maxHp: -40 } }),
-  I('w_manabomb', 'Mana Bomb', 45, '+40 MP, +2 MP per turn. -20 HP, -5 RES', 'mana', ['bomb', pal('violet')], { stats: { maxMp: 40, mpRegen: 2, maxHp: -20, res: -5 } }),
+  I('w_manabomb', 'Mana Bomb', 45, '+30 MP, +2 MP per turn. -20 HP', 'mana', ['bomb', pal('violet')], { stats: { maxMp: 30, mpRegen: 2, maxHp: -20 } }),
   I('w_monocle', 'Cursed Monocle', 45, 'Battle start: Mark 5 to all, and Mark 3 on you', 'hunt', ['spyglass', pal('violet')], { fx: [on('start', st('mark', 5, 'all'), self('mark', 3))] }),
   I('w_giantclub', "Giant's Club", 95, '+40 ATK, -12 SPD, -10 DEF', 'power', ['mace', pal('oil')], { stats: { atk: 40, spd: -12, def: -10 } }),
   I('w_oathring', 'Oath Ring', 50, 'Battle start: +15 ATK and +15 MAG for 5 turns, and you are Tracked', 'odd', ['ring', pal('gold')], { fx: [on('start', buff('atk', 9), buff('mag', 9), self('tracked', 1))] }),
@@ -611,7 +611,7 @@ export const WEIRD_ITEMS: Mod[] = [
 export const WEIRD_SKILLS: Mod[] = [
   K('w_bloodrage', 'Blood Rage', 20, '+15 ATK. Each turn: Bleed 1 on you', 'blood', 'fangs', { stats: { atk: 15 }, fx: [on('turn', self('bleed', 1))] }),
   K('w_glassmind', 'Glass Mind', 30, '+20 MAG. -30 HP', 'mana', 'orb', { stats: { mag: 20, maxHp: -30 } }),
-  K('w_turtle', 'Turtle Stance', 18, '+15 DEF, +15 RES. -6 SPD, -6 ATK', 'guard', 'shield', { stats: { def: 15, res: 15, spd: -6, atk: -6 } }),
+  K('w_turtle', 'Turtle Stance', 18, '+15 DEF, +30 MP. -6 SPD, -6 ATK', 'guard', 'shield', { stats: { def: 15, spd: -6, atk: -6, maxMp: 30 } }),
   K('w_frenzy', 'Frenzied Pace', 20, '+12 SPD. -10 DEF', 'power', 'swirl', { stats: { spd: 12, def: -10 } }),
   K('w_martyr', 'Martyrdom', 18, 'When hurt: half the damage back at the attacker. -8 DEF', 'blood', 'heart', { stats: { def: -8 }, fx: [on('hurt', dmg('amt', 0.5))] }),
   K('w_overload', 'Overload', 28, 'Every spell: 1x MAG to all (magic), and Shock 2 on you', 'storm', 'bolt', { fx: [on('cast', dmg('mag', 1, 'all', true), self('shock', 2))] }),
@@ -621,7 +621,7 @@ export const WEIRD_SKILLS: Mod[] = [
   K('w_hoarder', 'Hoarder', 14, 'When a foe falls: +5 gold. -5 ATK, -5 MAG', 'gold', 'coin', { stats: { atk: -5, mag: -5 }, fx: [on('kill', gold(5))] }),
   K('w_icewall', 'Ice Wall', 16, 'Battle start: 40 barrier, and Chill 4 on you', 'frost', 'flake', { fx: [on('start', bar('flat', 40), self('chill', 4))] }),
   K('w_toxicblood', 'Toxic Blood', 16, 'When hurt: Poison 4 the attacker. Each turn: Poison 1 on you', 'poison', 'dropskull', { fx: [on('hurt', st('poison', 4)), on('turn', self('poison', 1))] }),
-  K('w_reckless', 'Reckless Abandon', 34, '+25 ATK. -15 DEF, -15 RES', 'power', 'fist', { stats: { atk: 25, def: -15, res: -15 } }),
+  K('w_reckless', 'Reckless Abandon', 34, '+25 ATK. -15 DEF, -30 MP', 'power', 'fist', { stats: { atk: 25, def: -15, maxMp: -30 } }),
   K('w_stoneskin', 'Stone Skin', 24, '+30 DEF. -10 SPD', 'guard', 'bricks', { stats: { def: 30, spd: -10 } }),
   K('w_manaburn', 'Mana Burn', 18, '+4 MP per turn. -20 HP', 'mana', 'swirl', { stats: { mpRegen: 4, maxHp: -20 } }),
   K('w_thunderbody', 'Thunder Body', 18, 'When hurt or blocking: Shock 3 to all. -15 HP', 'storm', 'arc', { stats: { maxHp: -15 }, fx: [on('hurt', st('shock', 3, 'all')), on('block', st('shock', 3, 'all'))] }),
