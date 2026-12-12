@@ -357,8 +357,114 @@ const CAP: Record<Status, number> = { burn: 40, chill: 9, shock: 10, poison: 30,
 type FoeSt = Record<Status, number> & { frozen: number; blind: number; guard: number };
 
 /** opts (vs duels and their probes only): fight these foes instead of the room's, for at most maxRounds rounds. */
-export interface FightOpts { foes?: Foe[]; maxRounds?: number; intro?: string }
-export function fight(run: Run, record = true, opts: FightOpts = {}): { events: Ev[]; foes: Foe[]; rounds: number; dealt: number; timedOut: boolean; hpEnd: number } {
+export interface FightOpts { foes?: Foe[]; maxRounds?: number; intro?: string; pvp?: PvpOpp }
+export interface FightResult { events: Ev[]; foes: Foe[]; rounds: number; dealt: number; timedOut: boolean; hpEnd: number }
+export function fight(run: Run, record = true, opts: FightOpts = {}): FightResult {
+  const b = battle(run, record, opts);
+  b.begin(); b.loop(); return b.end();
+}
+
+// ---------- vs: two heroes fight each other ----------
+// Each hero runs their own battle, in which the other hero is their one foe: a live view onto that hero's HP and stats.
+// Damage a hero deals to that foe is taken by the other hero through their own defences (evade, ward, barrier, MP,
+// Bulwark...), and statuses a hero lands stay in their own battle, ticking at the start of the other hero's turns.
+export type DmgMode = 'phys' | 'magic' | 'true' | 'dot';
+/** One hero's side of a vs fight, as the other hero's battle sees it. */
+export interface PvpSide {
+  hp(): number; stat(k: 'atk' | 'def' | 'mag' | 'spd'): number;
+  /** Take a blow the other hero dealt (their side already took off your DEF). raw: no defence at all. Returns HP lost. */
+  receive(d: number, mode: DmgMode, raw?: boolean): number;
+  heal(h: number): void;
+}
+/** The other hero, as a foe in your battle. side is filled in once both battles exist. */
+export interface PvpOpp { name: string; cls: string; hp0: number; maxHp: number; stats: Stats; link: { side: PvpSide | null } }
+function pvpFoe(p: PvpOpp): Foe {
+  const o = () => p.link.side;
+  const off = { atk: 0, def: 0, mag: 0, res: 0, spd: 0 }; // what pets and gear took off this foe
+  const f = { ch: '@', name: p.name, kind: `hero:${p.cls}`, maxHp: p.maxHp, abil: [], boss: true, art: [] } as unknown as Foe;
+  Object.defineProperty(f, 'hp', {
+    enumerable: true,
+    get: () => o()?.hp() ?? p.hp0,
+    set: (v: number) => { const x = o(); if (!x) return; const c = x.hp(); if (v < c) x.receive(c - v, 'true', true); else if (v > c) x.heal(v - c); },
+  });
+  for (const k of ['atk', 'def', 'mag', 'spd'] as const)
+    Object.defineProperty(f, k, { enumerable: true, get: () => (o()?.stat(k) ?? p.stats[k]) + off[k], set: (v: number) => { off[k] = v - (o()?.stat(k) ?? p.stats[k]); } });
+  Object.defineProperty(f, 'res', { enumerable: true, get: () => off.res, set: (v: number) => { off.res = v; } }); // heroes have no RES: MP guards them
+  return f;
+}
+
+/** A vs fight that runs this many rounds ends on HP left. */
+export const PVP_ROUNDS = 60;
+export interface PvpResult {
+  /** Each hero's own view of the fight, for the arena. */
+  a: { events: Ev[]; foes: Foe[] }; b: { events: Ev[]; foes: Foe[] };
+  /** 0: A won, 1: B won, -1: a draw (both fell together, or time ran out with even HP). */
+  winner: 0 | 1 | -1; rounds: number; timeout: boolean;
+  /** Share of max HP each hero had left. */
+  left: [number, number];
+}
+/** Two heroes fight each other with everything they carry. Turns go by SPD as in any battle: the slower hero acts once
+ *  a round, the faster one once more for every full 10 SPD ahead. Heroes on the same SPD act at the same moment, so both
+ *  blows land even if either is lethal. Afterwards both stand at the reward screen; a fallen hero is back at full HP. */
+export function pvpFight(ra: Run, rb: Run, na: string, nb: string, record = true): PvpResult {
+  const sa = heroStats(ra.day, ra.owned).stats, sb = heroStats(rb.day, rb.owned).stats;
+  const la: { side: PvpSide | null } = { side: null }, lb: { side: PvpSide | null } = { side: null };
+  const n = ra.room + 1;
+  const who = (r: Run) => CLASSES.find(c => c.id === r.cls)?.name ?? 'hero';
+  const A = battle(ra, record, { intro: `Round ${n}. ${nb} the ${who(rb)} squares up to you!`, pvp: { name: nb, cls: rb.cls, hp0: sb.maxHp - rb.lost, maxHp: sb.maxHp, stats: sb, link: lb } });
+  const B = battle(rb, record, { intro: `Round ${n}. ${na} the ${who(ra)} squares up to you!`, pvp: { name: na, cls: ra.cls, hp0: sa.maxHp - ra.lost, maxHp: sa.maxHp, stats: sa, link: la } });
+  la.side = A.vs.side; lb.side = B.vs.side;
+  const T = [A, B];
+  const up = (x: number) => T[x].vs.hpNow() > 0;
+  // Who resolves first when both move at the same moment goes by the heroes themselves, not by host or guest seat.
+  const key = (r: Run, nm: string, k: number) => seedOf(`${r.day.date}:${n}:${k}:${r.cls}:${nm}`);
+  const order = (k: number) => (key(ra, na, k) >= key(rb, nb, k) ? [0, 1] : [1, 0]);
+  order(0).forEach(x => T[x].begin());
+  const g = [A.vs.first ? 100 : 0, B.vs.first ? 100 : 0];
+  let rounds = 0;
+  while (up(0) && up(1) && rounds++ < PVP_ROUNDS) {
+    const spd = [A.vs.side.stat('spd') - B.vs.chillOnFoe(), B.vs.side.stat('spd') - A.vs.chillOnFoe()];
+    const q: { x: number; t: number; spd: number }[] = [];
+    for (const x of [0, 1]) {
+      g[x] += 100 * Math.max(1, paceOf(spd[x], spd[1 - x])); // the slower hero acts once a round
+      const k = Math.floor(g[x] / 100 + 1e-6);
+      for (let j = 0; j < k; j++) q.push({ x, t: j / k, spd: T[x].vs.first ? Infinity : spd[x] });
+    }
+    q.sort((a, b) => a.t - b.t || b.spd - a.spd || a.x - b.x);
+    for (let i = 0; i < q.length;) {
+      let j = i + 1;
+      while (j < q.length && q[j].t === q[i].t && q[j].spd === q[i].spd) j++; // same moment, same speed: simultaneous
+      if (!up(0) || !up(1)) break;
+      const grp = q.slice(i, j).filter(e => g[e.x] >= 100 - 1e-6);
+      grp.forEach(e => { g[e.x] -= 100; });
+      if (grp.length > 1) grp.sort((a, b) => order(rounds * 8 + i).indexOf(a.x) - order(rounds * 8 + i).indexOf(b.x));
+      const go = grp.map(e => T[1 - e.x].vs.tick()); // conditions tick for everyone moving now, then they all act
+      grp.forEach((e, k) => { if (go[k]) T[e.x].vs.turn(); }); // a hero felled this very moment still swings
+      i = j;
+    }
+  }
+  const lf = (x: number) => Math.max(0, T[x].vs.hpNow()) / T[x].vs.maxHp;
+  const fa = !up(0), fb = !up(1), timeout = !fa && !fb;
+  const winner: 0 | 1 | -1 = fa && fb ? -1 : fb ? 0 : fa ? 1 : Math.abs(lf(0) - lf(1)) < 1e-9 ? -1 : lf(0) > lf(1) ? 0 : 1;
+  const names = [na, nb];
+  for (const x of [0, 1]) {
+    const v = T[x].vs, o = names[1 - x];
+    if (winner === x) v.say('clear', timeout ? `Time! You win on HP left.` : `${o} is beaten!`);
+    else if (winner === -1) v.say(timeout ? 'clear' : 'death', timeout ? 'Time! A draw.' : `You and ${o} fall together.`);
+    else v.say('death', timeout ? `Time! ${o} wins on HP left.` : `${o} defeats you.`);
+  }
+  // both go on to the reward screen; a fallen hero gets back up at full HP
+  [ra, rb].forEach((r, x) => {
+    const st = x ? sb : sa, hp = T[x].vs.hpNow();
+    r.room = n; r.pending = true; r.dead = false; r.killer = '';
+    r.lost = hp <= 0 ? 0 : Math.round(st.maxHp - Math.min(hp, st.maxHp));
+    if (hp > 0 && winner === x && st.rest > 0) r.lost = Math.max(0, r.lost - st.rest); // the winner rests as after a room
+    r.mpLost = 0; // MP refills between rounds
+  });
+  return { a: { events: A.events, foes: A.start }, b: { events: B.events, foes: B.start }, winner, rounds: Math.min(rounds, PVP_ROUNDS), timeout, left: [lf(0), lf(1)] };
+}
+
+function battle(run: Run, record: boolean, opts: FightOpts) {
   const n = run.room + 1;
   const { stats: s, flags, fx, spec } = heroStats(run.day, run.owned);
   const smiteCost = SMITE_MP * levelOf(run);
@@ -367,7 +473,8 @@ export function fight(run: Run, record = true, opts: FightOpts = {}): { events: 
   const allies: Ally[] = [];
   if (run.pending || run.dead) throw new Error('fight: pick a reward first');
   const events: Ev[] = [];
-  const foes = opts.foes ? opts.foes.map(f => ({ ...f, abil: [...f.abil] })) : roomFoes(run.day, n);
+  const pvp = opts.pvp;
+  const foes = pvp ? [pvpFoe(pvp)] : opts.foes ? opts.foes.map(f => ({ ...f, abil: [...f.abil] })) : roomFoes(run.day, n);
   const start = record ? foes.map(f => ({ ...f })) : foes;
   const S: FoeSt[] = foes.map(() => ({ burn: 0, chill: 0, shock: 0, poison: 0, bleed: 0, wet: 0, oil: 0, mark: 0, confuse: 0, tracked: 0, frozen: 0, blind: 0, guard: 0 }));
   let hp = s.maxHp - run.lost, mp = Math.max(0, s.maxMp - run.mpLost), barrier = 0, poison = 0;
@@ -444,14 +551,16 @@ export function fight(run: Run, record = true, opts: FightOpts = {}): { events: 
   let casting = 0; // > 0 while a spell resolves (Overcharge, Wild Magic)
   const dmgMul = sp('glass') ? 1.6 : 1;
   let dmgOut = 0; // all damage the hero side did (vs probes measure a build's offence with it)
-  const dealt = (f: Foe, d: number) => {
-    dmgOut += Math.max(0, Math.min(d, f.hp));
-    f.hp -= d;
+  const dealt = (f: Foe, d: number, mode: DmgMode = 'true') => {
+    if (pvp) d = pvp.link.side!.receive(d, mode); // the other hero takes it through their own defences
+    else { dmgOut += Math.max(0, Math.min(d, f.hp)); f.hp -= d; }
+    if (pvp) dmgOut += d;
     if (cls === 'warlock' && d > 0) siphon += d * 0.15;
+    return d;
   };
   const flushSiphon = () => { if (siphon >= 1) { const amt = Math.floor(siphon); siphon -= amt; heroHeal(amt, 'Siphon restores you.'); } };
   /** All hero-side damage to foe i. mode: phys (minus DEF), magic (minus RES), true, dot (no shock/shatter). */
-  const harm = (i: number, raw: number, mode: 'phys' | 'magic' | 'true' | 'dot'): number => {
+  const harm = (i: number, raw: number, mode: DmgMode): number => {
     const f = foes[i], R = S[i];
     if (f.hp <= 0) return 0;
     if (mode === 'dot') raw *= DOT_POWER; // status damage on foes (burn, poison, bleed)
@@ -470,8 +579,7 @@ export function fight(run: Run, record = true, opts: FightOpts = {}): { events: 
       if (sp('exploit')) mult *= 1 + 0.08 * STATUSES.filter(k => R[k] > 0).length; // Exploit Weakness: +8% per different status
       if (casting) { if (sp('overcharge')) mult *= 2; if (sp('wild')) mult *= 2; }
     }
-    const d = Math.max(1, Math.round(base * mult));
-    dealt(f, d);
+    const d = dealt(f, Math.max(1, Math.round(base * mult)), mode);
     const ex = Math.max(s.execute, sp('headsman') ? 0.3 : 0);
     if (ex > 0 && f.hp > 0 && f.hp < f.maxHp * ex) f.hp = 0;
     // leftover damage from a killing weapon hit or spell carries on to the next foe
@@ -856,6 +964,7 @@ export function fight(run: Run, record = true, opts: FightOpts = {}): { events: 
   };
 
   // ---------- battle start ----------
+  const begin = () => {
   if (run.restBar) { const b = addBarrier('rest', run.restBar); run.restBar = 0; if (b) ev('shield', `Well rested: barrier ${b}.`, -1, -1, b, true); }
   if (sp('piggy')) { const b = Math.floor(run.gold / 6); if (b) { s.atk += b; ev('status', `Piggy Bank: +${b} ATK from your savings.`, -1, -1, b, false, 'gold'); } }
   if (sp('tome')) { const b = Math.floor(run.xp / 3); if (b) { s.mag += b; ev('status', `Scholar: +${b} MAG from unspent xp.`, -1, -1, b, false, 'buff'); } }
@@ -875,16 +984,17 @@ export function fight(run: Run, record = true, opts: FightOpts = {}): { events: 
   if (sp('fallen') && alive()) { const b = Math.round(s.mag); batched(() => foes.forEach((f, i) => apply(i, 'burn', b))); ev('status', `Broken Halo: Burn ${b} on every foe.`, -1, -2, b, false, 'burn'); hex('burn', b, 'Broken Halo'); }
   trig('start', highest());
   if (sp('hourglass') && alive()) { ev('status', 'Hourglass: time bends, you act first.', -1, -1, 0, true, 'buff'); act(); }
+  };
 
   const sting = (f: Foe) => { // a foe's edge condition: lands on blocked blows too, not on evades
     const e = f.edge; if (!e || e === 'atk' || e === 'def' || e === 'spd') return;
     hex(e, e === 'mark' ? 1 : edgeStacks(f.boss ? EDGE_BOSS : EDGE_ROOM), f);
   };
   let worn = 0; // Battered: speedy foes' hits since your last turn, each wearing armour down by BATTER
-  const hurt = (f: Foe, i: number, raw: number, magic: boolean, verb: string) => {
-    const guard = magic ? 0 : s.def * Math.max(0, 1 - BATTER * worn); // armour never stops the last 1; magic goes to MP below
+  const hurt = (f: Foe, i: number, raw: number, magic: boolean, verb: string, pre = false) => {
+    const guard = magic || pre ? 0 : s.def * Math.max(0, 1 - BATTER * worn); // armour never stops the last 1; magic goes to MP below
     if (f.fast) worn++;
-    let dmg = Math.max(1, Math.round((raw - guard) * (1 + 0.1 * H.mark) * (H.tracked ? 1.2 : 1)));
+    let dmg = pre ? Math.max(1, Math.round(raw)) : Math.max(1, Math.round((raw - guard) * (1 + 0.1 * H.mark) * (H.tracked ? 1.2 : 1)));
     if (cls === 'knight') { dmg = Math.max(1, Math.round(dmg * 0.75)); s.maxMp += 2; mp += 2; }
     if (magic && sp('mirror')) { const d = harm(i, refl(i, dmg), 'true'); reflNow = true; ev('cast', `Your mirror reflects ${d} back at ${the(f)}.`, -1, i, d, true); reflNow = false; reap(); }
     if (barrier > 0) {
@@ -907,10 +1017,15 @@ export function fight(run: Run, record = true, opts: FightOpts = {}): { events: 
     return dmg;
   };
 
+  let phyl = false;
   function afterHit() { // hoisted: weapon spikes can hurt you before the foes' code below is reached
     if (hp > 0 && hp < s.maxHp * 0.5 && !low) { low = true; trig('low', lowest()); }
     if (hp > 0 && hp < s.maxHp * 0.3 && run.potionsUsed < s.potions) { run.potionsUsed++; heroHeal(s.maxHp * 0.5, 'You quaff a healing potion.'); }
     if (hp > 0 && hp < s.maxHp * 0.25 && wind) { wind = false; heroHeal(s.maxHp * 0.5, 'You catch your second wind.'); }
+    if (hp <= 0 && pvp && cls === 'lich' && !phyl) { // vs: the phylactery holds once a round
+      phyl = true; hp = Math.round(s.maxHp * 0.5); poison = 0; H.bleed = H.burn = H.chill = H.mark = H.shock = 0;
+      ev('revive', 'Phylactery: you rise again!', -1, -1, hp);
+    }
     if (hp <= 0 && run.revivesUsed < s.revives) {
       run.revivesUsed++; hp = s.maxHp * 0.5; poison = 0; H.bleed = H.burn = H.chill = H.mark = H.shock = 0;
       ev('revive', 'A holy light restores you!', -1, -1, Math.round(hp));
@@ -935,7 +1050,8 @@ export function fight(run: Run, record = true, opts: FightOpts = {}): { events: 
     ev('status', `${cap(the(f))} summons ${/^[aeiou]/.test(m.name) ? 'an' : 'a'} ${m.name}!`, i, foes.length - 1, 0, true, 'buff');
     if (record) events[events.length - 1].add = { ...m };
   };
-  const foeTurn = (i: number) => {
+  /** The start of foe i's turn: its conditions tick and may cost it the turn. False: it doesn't act. */
+  const foeTick = (i: number): boolean => {
     const f = foes[i], R = S[i];
     const t = ++turns[i];
     if (R.burn > 0) {
@@ -947,32 +1063,37 @@ export function fight(run: Run, record = true, opts: FightOpts = {}): { events: 
       if (sp('hydra')) heroHeal(Math.floor(d / 2), 'The hydra fang drinks.');
     }
     reap();
-    if (f.hp <= 0) return;
+    if (f.hp <= 0) return false;
     if (R.guard > 0) R.guard--;
-    if (R.frozen) { R.frozen = 0; R.guard = f.boss ? 3 : 2; ev('miss', `${cap(the(f))} is frozen and can't move!`, i, i, 0, false, 'chill'); return; }
+    if (R.frozen) { R.frozen = 0; R.guard = f.boss ? 3 : 2; ev('miss', `${cap(the(f))} is frozen and can't move!`, i, i, 0, false, 'chill'); return false; }
     if (has(f, 'regen') && f.hp < f.maxHp) { const h = Math.max(1, Math.round(f.maxHp * 0.04)); f.hp = Math.min(f.maxHp, f.hp + h); ev('fheal', `${cap(the(f))} regenerates.`, i, i, h); }
     if (has(f, 'heal') && t % 3 === 0) {
       let wi = -1;
       foes.forEach((o, j) => { if (o.hp > 0 && o.hp < o.maxHp * 0.6 && (wi < 0 || o.hp / o.maxHp < foes[wi].hp / foes[wi].maxHp)) wi = j; });
       if (wi >= 0) {
         const h = Math.round(f.mag * 2 + 4); foes[wi].hp = Math.min(foes[wi].maxHp, foes[wi].hp + h);
-        ev('fheal', `${cap(the(f))} heals ${wi === i ? 'itself' : the(foes[wi])} (+${h}).`, i, wi, h, true); return;
+        ev('fheal', `${cap(the(f))} heals ${wi === i ? 'itself' : the(foes[wi])} (+${h}).`, i, wi, h, true); return false;
       }
     }
     if (R.bleed > 0) {
       const d = harm(i, R.bleed, 'dot'); ev('dot', `${cap(the(f))} bleeds for ${d}.`, i, i, d, false, 'bleed');
       if (sp('leech')) heroHeal(d, 'The leeches feed you.');
-      if (!R.tracked && !sp('bloodmoon')) R.bleed--; reap(); if (f.hp <= 0) return;
+      if (!R.tracked && !sp('bloodmoon')) R.bleed--; reap(); if (f.hp <= 0) return false;
     }
-    if (R.blind) { R.blind = 0; R.guard = f.boss ? 3 : 2; ev('miss', `${cap(the(f))} swings blindly through the steam.`, i, -1, 0, false, 'wet'); return; }
+    if (R.blind) { R.blind = 0; R.guard = f.boss ? 3 : 2; ev('miss', `${cap(the(f))} swings blindly through the steam.`, i, -1, 0, false, 'wet'); return false; }
     if (R.confuse > 0) {
       R.confuse--; if (!R.confuse) R.guard = f.boss ? 3 : 2;
       const j = foes.findIndex((o, k) => k !== i && o.hp > 0);
       const tgt = j >= 0 ? j : i;
       const d = harm(tgt, f.atk * 0.5, 'phys');
       ev('hit', `${cap(the(f))} is confused and hits ${tgt === i ? 'itself' : the(foes[tgt])} for ${d}.`, i, tgt, d, false, 'confuse');
-      reap(); return;
+      reap(); return false;
     }
+    return true;
+  };
+  const foeTurn = (i: number) => {
+    if (!foeTick(i)) return;
+    const f = foes[i], R = S[i], t = turns[i];
     if (has(f, 'frenzy')) { const g = Math.max(1, Math.round(f.atk * 0.1)); f.atk += g; f.mag += f.mag ? g : 0; }
     if (has(f, 'zap') && t % 3 === 0) hex('shock', 2, f);
     if (has(f, 'harden') && t % 4 === 0) { f.def += 2; f.res += 2; ev('status', `${cap(the(f))} hardens: +2 DEF and RES.`, i, i, 2, false, 'buff'); }
@@ -1035,7 +1156,7 @@ export function fight(run: Run, record = true, opts: FightOpts = {}): { events: 
   let hg = first ? 100 : 0; // Always act first: a free opening action
   let rounds = 0;
   const maxRounds = opts.maxRounds ?? MAX_TICKS;
-  while (hp > 0 && alive() > 0 && rounds++ < maxRounds) {
+  const loop = () => { while (hp > 0 && alive() > 0 && rounds++ < maxRounds) {
     const me = s.spd - H.chill; // Chill: -1 SPD per stack
     hg += 100;
     const q: { who: number; t: number; spd: number }[] = [];
@@ -1054,7 +1175,48 @@ export function fight(run: Run, record = true, opts: FightOpts = {}): { events: 
       if (x.who < 0) { if (hg < 100) continue; hg -= 100; heroTurn(); }
       else if (foes[x.who].hp > 0 && fg[x.who] >= 100 - 1e-6) { fg[x.who] -= 100; foeTurn(x.who); }
     }
-  }
+  } };
+
+  /** vs: a blow from the other hero lands on you. Their battle already took off your DEF and added their bonuses. */
+  const receive = (d: number, mode: DmgMode, raw = false): number => {
+    if (hp <= 0 || d <= 0) return 0;
+    const o = foes[0];
+    if (raw || mode === 'dot') { // conditions and executions skip every defence
+      const before = hp; lose(d); const got = Math.round(Math.min(before, before - hp));
+      ev('hit', raw ? `${cap(the(o))} finishes you off.` : `You suffer ${Math.round(d)} from ${the(o)}'s conditions.`, raw ? 0 : -1, -1, Math.round(d), true);
+      afterHit(); return Math.max(0, got);
+    }
+    if (mode === 'phys') {
+      if (!H.tracked && procs(s.evade, ++blows)) { ev('miss', `You evade ${the(o)}.`, 0, -1); trig('evade', 0); return 0; }
+      if (ward > 0) { ward--; ev('block', `Your ward blocks ${the(o)}'s blow.`, 0, -1); trig('block', 0); return 0; }
+    }
+    const before = hp;
+    const got = hurt(o, 0, d, mode === 'magic', mode === 'magic' ? 'blasts' : 'hits', true);
+    if (got > 0 && mode === 'phys' && s.thorns > 0 && o.hp > 0) {
+      const th = harm(0, refl(0, got * s.thorns), 'true');
+      reflNow = true; ev('hit', `Reflect hits ${the(o)} for ${th}.`, -1, 0, th); reflNow = false;
+    }
+    reap(); afterHit();
+    return Math.max(0, Math.round(before - Math.max(hp, 0)));
+  };
+  const side: PvpSide = {
+    hp: () => hp,
+    stat: k => s[k] + (k === 'atk' ? frenzy : 0) - (k === 'spd' ? H.chill : 0),
+    receive, heal: h => heroHeal(h, ''),
+  };
+  /** vs: what this battle needs from outside. */
+  const vs = {
+    side, first,
+    /** Your speed this moment, with Chill you put on yourself and Chill the other hero put on you. */
+    chillOnFoe: () => S[0].chill,
+    /** The other hero's turn starts: the conditions you put on them tick. False: they lose the turn. */
+    tick: () => foeTick(0),
+    turn: () => heroTurn(),
+    say: (kind: EvKind, msg: string) => ev(kind, msg),
+    hpNow: () => hp, maxHp: s.maxHp, dealt: () => dmgOut,
+  };
+
+  const end = (): FightResult => {
 
   run.pts.hurt -= taken * SCORE.hurt;
   const timedOut = hp > 0 && alive() > 0, hpEnd = Math.max(0, Math.round(hp));
@@ -1077,6 +1239,8 @@ export function fight(run: Run, record = true, opts: FightOpts = {}): { events: 
   run.lost = Math.round(base.maxHp - Math.min(hp, base.maxHp));
   run.mpLost = Math.round(base.maxMp - Math.min(mp, base.maxMp));
   return { events, foes: start, rounds: Math.min(rounds, maxRounds), dealt: dmgOut, timedOut, hpEnd };
+  };
+  return { begin, loop, end, vs, events, start };
 }
 const HERO_COND: Record<HeroCond, string> = { bleed: 'Bleeding', mark: 'Marked', burn: 'Burning', chill: 'Chilled', poison: 'Poisoned', tracked: 'Tracked', shock: 'Shocked' };
 const STATUS_LABEL: Record<Status, string> = { burn: 'Burn', chill: 'Chill', shock: 'Shock', poison: 'Poison', bleed: 'Bleed', wet: 'Wet', oil: 'Oil', mark: 'Mark', confuse: 'Confusion', tracked: 'Tracked' };

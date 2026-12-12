@@ -1,15 +1,15 @@
 // Vs mode networking: a match is a WebSocket to the board Worker's Match object (worker/src/match.ts), keyed by a
-// 6-digit code. It relays each player's class, progress and build; the duel itself is computed in each browser.
+// 6-digit code. It relays each player's class and locked-in moves; every round is computed in each browser.
 import { API } from './board';
-import type { VsSide } from './duel';
+import type { Build, Choice } from './sim';
 
-export interface VsPlayer { name: string; cls: string; room: number; dead: boolean; done: boolean; online: boolean }
+export interface VsPlayer { name: string; cls: string; ready: number; done: boolean; online: boolean; stages: Build[]; choices: Choice[] }
 export interface VsState {
-  t: 'state'; you: number; code: string; phase: 'lobby' | 'play' | 'duel' | 'over'; date: string;
+  t: 'state'; you: number; code: string; phase: 'lobby' | 'play' | 'over'; date: string;
   players: VsPlayer[]; forfeit?: number; expires?: number;
 }
-export interface VsDuelMsg { t: 'duel'; date: string; a: VsSide; b: VsSide }
-export interface VsProgress { cls: string; room: number; dead: boolean; done: boolean; stages: unknown[]; choices: unknown[] }
+/** ready: rounds locked in; stages and choices hold exactly the moves for those rounds. */
+export interface VsProgress { cls: string; ready: number; done: boolean; stages: Build[]; choices: Choice[] }
 
 export const vsOnline = () => !!API;
 
@@ -30,7 +30,7 @@ export class VsLink {
   ping = 0;
   online = false;
   constructor(public code: string, public pid: string, public name: string,
-    public on: { state: (s: VsState) => void; duel: (d: VsDuelMsg) => void; error: (msg: string, fatal: boolean) => void; link: (up: boolean) => void }) {
+    public on: { state: (s: VsState) => void; error: (msg: string, fatal: boolean) => void; link: (up: boolean) => void }) {
     this.open();
   }
   open() {
@@ -46,7 +46,6 @@ export class VsLink {
     ws.onmessage = e => {
       let m: any; try { m = JSON.parse(e.data); } catch { return; }
       if (m.t === 'state') this.on.state(m);
-      else if (m.t === 'duel') this.on.duel(m);
       else if (m.t === 'err') { this.closed = true; this.on.error(m.msg, true); }
     };
     ws.onclose = () => {
@@ -63,7 +62,7 @@ export class VsLink {
     this.last = p;
     if (this.ws?.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify({ t: 'prog', ...p }));
   }
-  /** Leave for good: before the duel this forfeits. */
+  /** Leave for good: before the match is decided this forfeits. */
   leave() {
     this.closed = true;
     try { if (this.ws?.readyState === WebSocket.OPEN) this.ws.send('{"t":"leave"}'); } catch {}

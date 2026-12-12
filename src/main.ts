@@ -2,7 +2,7 @@ import { REACT_COLOR, BOSS_HEX, CLASSES, Stats, SKILLS, spellMp, ABILITY_DESC, D
 import {
   day as makeDay, newRun, buy, sell, fight, rotationOf, npcBuy, npcOf, withClass, choose, lootFor, lootOwned, finalScore, replay, heroStats, hpOf, mpOf, roomFoes, modById, levelUp, levelOf, nextLevelCost, canLevel, MAX_LEVEL, costOf, resume, Save,
   canRise, rise, stageOf, lifeStart, dailyCut,
-  Run, Ev, Foe, Choice, Build,
+  Run, Ev, Foe, Choice, Build, PvpResult,
 } from './sim';
 import { utcDate } from './rng';
 import { badName, cleanName } from './names';
@@ -11,8 +11,8 @@ import { MOD_ELEM, ELEM_COLOR } from './content';
 import { spellOf, itemSprite, skillSprite, coinSprite, starSprite, classSprite, monsterSprite, shapeSprite, kNpc } from './sprites';
 import { boonIcon, levelText, Offer } from './npc';
 import { boardDb, boardUid } from './board';
-import { duel as runDuel, Duel, DUEL_ROOM, champion, magicLean, sideLine } from './duel';
-import { VsLink, VsState, VsDuelMsg, hostMatch, vsOnline } from './vsnet';
+import { vsPlay, VsMatchPlay, VsSide, VS_ROUNDS, VS_WINS } from './duel';
+import { VsLink, VsState, VsPlayer, hostMatch, vsOnline } from './vsnet';
 
 import { kArena, kWall } from './kenney';
 import { homeScene, startWalkers } from './home';
@@ -328,7 +328,7 @@ function htmlMenu() {
     ${item('daily', sv && !isRandom() ? 'Continue daily' : 'Daily', sv ? `Run in progress, room ${sv.choices.length - lifeStart(sv.choices) + 1}.` : me ? `Ranked run done: ${(me.daily ?? me.score).toLocaleString()}. Delve again for practice.` : `Today's dungeon. Your first run is ranked.`)}
     ${item('board', 'Results', me ? "Today's board and your replays: save, load and watch runs." : 'Your replays: save, load and watch runs. The board opens once your daily run is done.')}
     ${item('random', 'Random', 'A random day\'s dungeon. Unranked practice.')}
-    ${item('vs', 'Vs', !vsOnline() ? 'Needs the online board.' : vs ? `Match ${vs.code} in progress: back to it.` : 'Challenge a friend, live: the same dungeon, then a duel.', !vsOnline())}
+    ${item('vs', 'Vs', !vsOnline() ? 'Needs the online board.' : vs ? `Match ${vs.code} in progress: back to it.` : 'Challenge a friend, live: the same dungeon, and every room is each other.', !vsOnline())}
   </section>`;
 }
 
@@ -508,7 +508,7 @@ function extras(s: ReturnType<typeof heroStats>['stats'], r: Run) {
 function heroBar() {
   const s = heroStats(run.day, run.owned).stats;
   return `<section class="bar-top">
-    <div class="who">${img(heroImg(), 'px sm char')}<b>${h(name)}</b><span class="mute small">${h(run.day.cls.name)}${isRandom() ? ' · random delve' : ''}</span>${lvTag(run)}</div>
+    <div class="who">${img(heroImg(), 'px sm char')}<b>${h(name)}</b><span class="mute small">${h(run.day.cls.name)}${inVs() ? ' · vs' : isRandom() ? ' · random delve' : ''}</span>${lvTag(run)}</div>
     ${meter('HP', hpOf(run), s.maxHp, 'hp')}${meter('MP', mpOf(run), s.maxMp, 'mp')}
     ${purseHtml(run)}
     ${kitHtml(run)}
@@ -607,7 +607,7 @@ function htmlTitle() {
   return `
   <section class="hero-band">
     <h1>${vsT ? `Vs ${h(vsT.name)}` : isRandom() ? 'Random delve' : "Today's delve"}</h1>
-    ${vsT ? `<p class="lede vs-keep">You and ${h(vsT.name)} get the same dungeon: the same three classes, the same shop, the same rooms and strangers. Clear rooms 1 to ${DUEL_ROOM - 1}, then duel each other instead of the boss. Pick your class.</p>` : `<p class="lede">${DAILY_ROOMS} rooms, one boss. Shop once at the start, then meet a stranger between rooms. HP carries between rooms; MP refills. Score is how far you get, plus unspent gold, minus damage taken.</p>`}
+    ${vsT ? `<p class="lede vs-keep">You and ${h(vsT.name)} get the same dungeon: the same three classes, the same shop, the same rooms and strangers. Every room is each other: ${VS_ROUNDS} rounds, first to ${VS_WINS} wins, and you both pick a reward after every round. Pick your class.</p>` : `<p class="lede">${DAILY_ROOMS} rooms, one boss. Shop once at the start, then meet a stranger between rooms. HP carries between rooms; MP refills. Score is how far you get, plus unspent gold, minus damage taken.</p>`}
   </section>
   <section class="cols">
     <div class="card">
@@ -618,7 +618,7 @@ function htmlTitle() {
       ${statGrid(heroStats(d, run.owned).stats, undefined, true, plain)}
       <p class="mute small">Your stats with your class. The class's changes are in brackets. Green is above a standard hero, yellow is about standard, orange is a little below and red is well below. Hover any stat for what it does.</p>
     </div>
-    ${vsT ? vsOppCard() : `<div class="card boss">
+    ${vsT ? vsNextCard(false) : `<div class="card boss">
       <h2>Room ${DAILY_ROOMS} boss</h2>
       <div class="boss-row">${img(monsterSprite(boss.name), 'px big char boss-spr')}
         <div><div class="boss-name">${h(d.bossName)}</div><div class="mute">the ${h(boss.name)}</div>
@@ -780,12 +780,12 @@ function htmlShop() {
   </section>
   <section class="cols">
     <div class="card"><h2>Build</h2>${myStats()}<div class="chips"><span class="chip cls-chip" data-tip="${h(abilityTip(run.day.cls))}">${h(run.day.cls.ability)}</span>${extras(s, run)}</div>${rotationHtml()}</div>
-    <div class="card next ${boss ? 'boss' : ''}">
+    ${inVs() ? vsNextCard() : `<div class="card next ${boss ? 'boss' : ''}">
       <h2>${next > DAILY_ROOMS ? `Room ${next} (infinite)` : `Room ${next} of ${DAILY_ROOMS}`}</h2>
       ${foeList(nf)}
       ${run.room === 0 ? '<p class="mute small">This shop closes for good once you enter. Between rooms you will meet traders, teachers, healers and stranger folk instead.</p>' : ''}
       <button class="primary" data-act="fight">${boss ? `Fight ${h(run.day.bossName)}` : run.room === 0 ? 'Enter room 1' : `Fight room ${next}`}</button>
-    </div>
+    </div>`}
   </section>`;
 }
 /** Light up the carried things that combo with the hovered item/skill. */
@@ -842,13 +842,12 @@ function htmlNpc() {
   </section>
   <section class="cols">
     <div class="card"><h2>Build</h2>${myStats()}<div class="chips"><span class="chip cls-chip" data-tip="${h(abilityTip(run.day.cls))}">${h(run.day.cls.ability)}</span>${extras(s, run)}</div>${rotationHtml()}</div>
-    <div class="card next ${boss ? 'boss' : ''}">
-      ${inVs() && next === DUEL_ROOM ? `<h2>The duel</h2><p class="vs-keep">${h(vsOpp().name)} waits at the end of the corridor. Your build locks in when you step forward; the duel starts once you're both there.</p>
-      <button class="primary" data-act="fight">Face ${h(vsOpp().name)}</button>` : `<h2>${next > DAILY_ROOMS ? `Room ${next} (infinite)` : `Room ${next} of ${DAILY_ROOMS}`}</h2>
+    ${inVs() ? vsNextCard() : `<div class="card next ${boss ? 'boss' : ''}">
+      <h2>${next > DAILY_ROOMS ? `Room ${next} (infinite)` : `Room ${next} of ${DAILY_ROOMS}`}</h2>
       ${foeList(roomFoes(run.day, next))}
-      <button class="primary" data-act="fight">${boss ? `Fight ${h(next === DAILY_ROOMS ? run.day.bossName : roomFoes(run.day, next)[0].name)}` : `Fight room ${next}`}</button>`}
+      <button class="primary" data-act="fight">${boss ? `Fight ${h(next === DAILY_ROOMS ? run.day.bossName : roomFoes(run.day, next)[0].name)}` : `Fight room ${next}`}</button>
       ${infinite && !watching ? `<button class="retire" data-act="fin" data-tip="${h(`Leave the dungeon now and bank your score: ${run.room} rooms cleared.`)}">Retire</button>` : ''}
-    </div>
+    </div>`}
   </section>
   ${!inVs() && (next === DAILY_ROOMS - 1 || next === DAILY_ROOMS) ? `<section class="card boss intel"><h2>Scouting report: ${h(run.day.bossName)}</h2>
     <p class="mute small">What the ${h(run.day.boss.name)} waiting in room ${DAILY_ROOMS} does, and when.</p>
@@ -874,7 +873,7 @@ function htmlChoice() {
   if (n % DAILY_ROOMS === 0) return htmlBossReward(loot, p, maxHp);
   return `
   ${heroBar()}
-  <section class="hero-band"><h1>Room ${n} cleared</h1><p class="lede">Pick one reward. Then someone is waiting down the corridor.</p>${lvFlash ? `<div class="lvlup">LEVEL UP! Level ${levelOf(run)} kicks in next room.</div>` : ''}</section>
+  ${inVs() ? vsChoiceBand(n) : `<section class="hero-band"><h1>Room ${n} cleared</h1><p class="lede">Pick one reward. Then someone is waiting down the corridor.</p>`}${lvFlash ? `<div class="lvlup">LEVEL UP! Level ${levelOf(run)} kicks in next room.</div>` : ''}</section>
   <section class="choices">
     ${lootOwned(run) ? card('loot', 0, img(skillSprite(loot.id), 'px big'), h(loot.name), `You already own one. Take its value instead: +${loot.cost} xp.`, `+${loot.cost} xp`, `${loot.name}\nYou already own this, so it pays out its value: +${loot.cost} xp.`)
       : card('loot', 0, img(skillSprite(loot.id), 'px big'), h(loot.name), paintText(loot.desc), `free · usually ${loot.cost} xp`, modTip(loot))}
@@ -924,15 +923,15 @@ function controls() {
 function refreshCtl() { screen.querySelectorAll<HTMLElement>('[data-bact^="speed:"]').forEach(b => b.classList.toggle('on', b.dataset.bact === `speed:${speed}`)); screen.style.setProperty('--t', `${Math.round(160 / speed)}ms`); }
 function setupArena(foes: Foe[], ev: Ev) {
   bFoes = [...foes]; hudBase = null;
-  const boss = foes[0].boss;
-  const tag = foes[0].kind.startsWith('hero:') ? 'The duel' : (watching ? 'Replay · ' : '') + (ev.room > DAILY_ROOMS ? `Room ${ev.room} · infinite` : `Room ${ev.room} of ${DAILY_ROOMS}`);
+  const duel = foes[0].kind.startsWith('hero:'), boss = foes[0].boss && !duel; // a vs opponent is hero-sized
+  const tag = duel ? `Round ${ev.room} of ${VS_ROUNDS}` : (watching ? 'Replay · ' : '') + (ev.room > DAILY_ROOMS ? `Room ${ev.room} · infinite` : `Room ${ev.room} of ${DAILY_ROOMS}`);
   screen.className = 'arena' + (boss ? ' bossfight' : '');
   screen.innerHTML = `
-  <div class="a-top"><span class="a-tag">${h(tag)}</span><span class="a-kills">kills <b id="a-k">${shownKills}</b></span></div>
+  <div class="a-top"><span class="a-tag">${h(tag)}</span>${duel ? '' : `<span class="a-kills">kills <b id="a-k">${shownKills}</b></span>`}</div>
   <div class="stage" id="a-stage" data-bact="pause"><div class="pausemark">❚❚ Paused</div>
     <div class="torch l"></div><div class="torch r"></div>
     <div class="side h"><div class="unit" id="u-1"><img class="spr" src="${heroImg()}" alt=""><i class="shadow"></i></div><div class="allies" id="a-al"></div></div>
-    <div class="side f n${foes.length}">${foes.map((fo, i) => `<div class="unit foe${fo.boss ? ' big' : ''}${fo.elite ? ' elite' : ''}" id="u${i}">
+    <div class="side f n${foes.length}">${foes.map((fo, i) => `<div class="unit foe${boss ? ' big' : ''}${fo.elite ? ' elite' : ''}" id="u${i}">
       <div class="nm"><span>${h(fo.name)}</span><div class="bar"><i></i></div><div class="badges" id="bd${i}"></div></div><img class="spr${fo.kind.startsWith('hero:') ? ' champ' : ''}" src="${foeSprite(fo)}" alt=""><i class="shadow"></i></div>`).join('')}</div>
     <div class="banner" id="a-ban"></div>
   </div>
@@ -1014,7 +1013,7 @@ function drawBattle(ev: Ev, f: Frame, log: string[]) {
   if (allyOn) { if (f.flash?.includes(-1)) hu.classList.add('hit'); if (f.aim === -1 && f.lunge !== undefined) hu.classList.add('aimed'); }
   bFoes.forEach((fo, i) => {
     const u = byId('u' + i); if (!u) return;
-    u.className = ['unit foe', fo.boss ? 'big' : '', gone.has(i) ? 'gone' : '', f.dying === i ? 'dying' : '', f.flash?.includes(i) ? 'hit' : '', f.aim === i && f.lunge !== undefined ? 'aimed' : ''].join(' ');
+    u.className = ['unit foe', fo.boss && !fo.kind.startsWith('hero:') ? 'big' : '', gone.has(i) ? 'gone' : '', f.dying === i ? 'dying' : '', f.flash?.includes(i) ? 'hit' : '', f.aim === i && f.lunge !== undefined ? 'aimed' : ''].join(' ');
     (u.querySelector('.bar i') as HTMLElement).style.width = `${Math.max(0, (ev.foes[i] / fo.maxHp) * 100)}%`;
     const bd = byId('bd' + i); if (bd) bd.innerHTML = badgeHtml(ev.fs?.[i] ?? '');
   });
@@ -1035,7 +1034,7 @@ function drawBattle(ev: Ev, f: Frame, log: string[]) {
   const toks = (ev.hs ?? '').split(' ').filter(Boolean), isStat = (t: string) => /^(atk|def|mag|res|spd)[+-]/.test(t);
   byId('a-hs')!.innerHTML = heroBadgeHtml(toks.filter(t => !isStat(t)).join(' '));
   byId('a-st')!.innerHTML = hudStats(toks.filter(isStat));
-  byId('a-k')!.textContent = String(shownKills);
+  { const k = byId('a-k'); if (k) k.textContent = String(shownKills); }
   const ban = byId('a-ban')!;
   ban.textContent = f.banner?.[0] ?? ''; ban.className = 'banner ' + (f.banner ? 'on ' + f.banner[1] : '');
   const lg = byId('a-log'); if (lg) lg.innerHTML = log.slice(-3).map((l, i, a) => `<div class="${i === a.length - 1 ? '' : 'old'}">${h(l)}</div>`).join('');
@@ -1205,7 +1204,7 @@ async function animate(my: number, events: Ev[], foes: Foe[]): Promise<boolean> 
 
 async function playRoom() {
   if (mode !== 'shop' && mode !== 'npc') return;
-  if (inVs() && run.room === DUEL_ROOM - 1) { vsSend(true); mode = 'vswait'; render(); window.scrollTo(0, 0); vsAdvance(); return; }
+  if (inVs()) { vsLock(); return; }
   const my = ++token;
   mode = 'battle'; hover = ''; view = { run, name }; render(); window.scrollTo(0, 0);
   const { events, foes } = fight(run);
@@ -1415,12 +1414,14 @@ function copyShare() {
   try { navigator.clipboard.writeText(shareText()).then(() => done(true), () => done(false)); } catch { done(false); }
 }
 
-// ---------- vs: a live match against one other player (src/vsnet.ts relays, src/duel.ts decides) ----------
+// ---------- vs: a live match against one other player (src/vsnet.ts relays, src/duel.ts plays the rounds) ----------
 interface VsMatch {
   link: VsLink; code: string; st: VsState | null; up: boolean;
   started: boolean;      // both players are in: the shared dungeon is open
   run: Run | null;       // this player's run in the match (kept while they look at other screens)
-  duel: Duel | null; duelErr: string; played: boolean;
+  play: VsMatchPlay | null; err: string;
+  seen: number;          // rounds this player has watched (or skipped past after a reload)
+  locked: number;        // rounds this player has locked in
   saved: Save | null;    // the run to rebuild once the match state arrives (after a reload)
   back?: Mode;           // where to return from the menu
 }
@@ -1428,12 +1429,21 @@ let vs: VsMatch | null = null;
 let vsMsg = '', vsBusy = false;
 let duelBanner: [string, string] | null = null;
 const VS_KEY = 'dungeio:vs';
-const VS_BAR: Mode[] = ['title', 'shop', 'npc', 'choice', 'rise', 'vswait'];
+const VS_BAR: Mode[] = ['title', 'shop', 'npc', 'choice', 'vswait'];
 /** The current run is this match's run (not a daily or random one started from the menu meanwhile). */
 function inVs() { return !!vs?.started && !!vs.st && runDate === vs.st.date; }
 const vsMe = () => vs!.st!.you;
-const vsOpp = () => vs!.st!.players[1 - vsMe()] ?? { name: 'your opponent', cls: '', room: 0, dead: false, done: false, online: false };
+const NO_OPP: VsPlayer = { name: 'your opponent', cls: '', ready: 0, done: false, online: false, stages: [], choices: [] };
+const vsOpp = () => vs!.st!.players[1 - vsMe()] ?? NO_OPP;
 const clsName = (id: string) => CLASSES.find(c => c.id === id)?.name ?? '';
+/** Rounds both players have locked in: those have been fought. */
+const vsFought = () => (vs?.st ? Math.min(...[0, 1].map(i => vs!.st!.players[i]?.ready ?? 0)) : 0);
+/** Wins so far, as [mine, theirs]. */
+const vsScore = (upto = vs?.seen ?? 0): [number, number] => {
+  const p = vs?.play, me = vs?.st ? vsMe() : 0, w: [number, number] = [0, 0];
+  p?.rounds.slice(0, upto).forEach(r => { if (r.winner !== -1) w[r.winner === me ? 0 : 1]++; });
+  return w;
+};
 /** The match code and this player's moves, so a reload rejoins with the run intact. */
 function vsPersist() {
   if (!vs) return;
@@ -1445,12 +1455,11 @@ function vsForget() { try { sessionStorage.removeItem(VS_KEY); } catch {} }
 function vsConnect(code: string, sv: Save | null = null) {
   keepName();
   const link = new VsLink(code, boardUid(), cleanName(name), {
-    state: st => vsOnState(st, sv),
-    duel: vsOnDuel,
+    state: st => vsOnState(st),
     error: (msg) => { const was = vs; vs = null; vsForget(); was?.link.leave(); vsMsg = msg; if (mode !== 'battle') { mode = 'vs'; render(); } },
     link: up => { if (vs) { vs.up = up; vsBarRefresh(); } },
   });
-  vs = { link, code, st: null, up: false, started: false, run: null, duel: null, duelErr: '', played: false, saved: sv };
+  vs = { link, code, st: null, up: false, started: false, run: null, play: null, err: '', seen: 0, locked: 0, saved: sv };
   vsPersist();
   mode = 'vs'; render(); window.scrollTo(0, 0);
 }
@@ -1476,88 +1485,129 @@ function vsLeave() {
 function vsResume() {
   if (!vs) { vsMsg = ''; mode = 'vs'; render(); window.scrollTo(0, 0); return; }
   if (vs.started && vs.st) { runDate = vs.st.date; if (vs.run) run = vs.run; else run = newRun(runDate); view = { run, name }; }
-  mode = vs.back ?? 'vs'; if (mode === 'menu' || mode === 'board' || mode === 'end' || mode === 'victory') mode = 'vs';
+  mode = vs.back ?? 'vs'; if (mode === 'menu' || mode === 'board' || mode === 'end' || mode === 'victory' || mode === 'rise') mode = 'vs';
   render(); window.scrollTo(0, 0); vsAdvance();
 }
-function vsOnState(st: VsState, sv: Save | null) {
+/** Both players' moves as the match sees them: the opponent's as the server relays them, yours as you made them. */
+function vsSides(mine: Save | null): [VsSide, VsSide] {
+  const st = vs!.st!, me = vsMe(), o = vsOpp();
+  const my: VsSide = mine ? { name, cls: mine.cls, stages: mine.stages, choices: mine.choices } : { name, cls: st.players[me].cls, stages: st.players[me].stages, choices: st.players[me].choices };
+  const them: VsSide = { name: o.name, cls: o.cls, stages: o.stages, choices: o.choices };
+  return me === 0 ? [my, them] : [them, my];
+}
+function vsOnState(st: VsState) {
   if (!vs) return;
   vs.st = st;
   if (st.phase !== 'lobby' && !vs.started) {
     vs.started = true; runDate = st.date;
-    const r = sv && sv.date === st.date ? resume(sv) : null;
-    if (r && typeof r !== 'string') {
-      run = r; vs.run = r;
-      mode = st.players[st.you]?.done ? 'vswait' : run.pending ? 'choice' : run.room === 0 ? 'shop' : 'npc';
-    } else { run = newRun(runDate); vs.run = null; mode = 'title'; }
+    const sv = vs.saved && vs.saved.date === st.date && vs.saved.cls ? vs.saved : null;
+    run = newRun(runDate); vs.run = null; mode = 'title';
+    if (sv) { // a reload: replay the rounds already fought, then this player's own moves since
+      const f = Math.min(vsFought(), sv.stages.length);
+      const p = vsPlay(st.date, ...vsSides(sv), f);
+      if (typeof p !== 'string') {
+        const r = vsMe() === 0 ? p.ra : p.rb;
+        for (let k = 0; k < (sv.lvPending ?? 0); k++) levelUp(r);
+        run = r; vs.run = r; vs.play = p; vs.seen = f;
+        vs.locked = st.players[vsMe()]?.ready ?? 0;
+        mode = p.over ? 'vsend' : vs.locked > r.room ? 'vswait' : r.pending ? 'choice' : r.room === 0 ? 'shop' : 'npc';
+      }
+    }
     view = { run, name }; cursor = 0; hover = ''; say = ''; vsPersist();
     sfx('boss'); render(); window.scrollTo(0, 0);
   }
   if (mode === 'vs' || mode === 'vswait' || (mode === 'vsend' && st.phase === 'over')) render(); else vsBarRefresh();
   vsAdvance();
 }
-function vsOnDuel(m: VsDuelMsg) {
-  if (!vs || vs.duel || vs.duelErr) return;
-  const d = runDuel(m.date, m.a, m.b);
-  if (typeof d === 'string') vs.duelErr = d; else vs.duel = d;
-  vsAdvance();
-}
-function vsSend(done = false) {
+function vsSend() {
   if (!vs || !inVs()) return;
   vs.run = run;
-  const dead = run.dead && !canRise(run);
-  vs.link.progress({ cls: run.cls, room: run.room, dead, done: done || dead, stages: run.stages, choices: run.choices });
+  const ready = vs.locked;
+  vs.link.progress({ cls: run.cls, ready, done: !!vs.play?.over && vs.seen >= vs.play.rounds.length, stages: run.stages.slice(0, ready), choices: run.choices.slice(0, Math.max(0, ready - 1)) });
   vsPersist();
 }
-/** Move the match on when it is ready: play the duel, or show a forfeit. Never in the middle of a battle. */
+/** Lock in the build for the next round and wait for the opponent. */
+function vsLock() {
+  vs!.locked = run.room + 1;
+  vsSend(); mode = 'vswait'; render(); window.scrollTo(0, 0); vsAdvance();
+}
+/** Move the match on when it is ready: fight the next round once both are locked in, or show a forfeit.
+ *  Never in the middle of a battle. */
 function vsAdvance() {
-  if (!vs || !vs.st || mode === 'battle' || mode === 'vsend') return;
-  if (!(mode === 'vswait' || mode === 'vs')) { if (vs.st.phase !== 'over') return; } // forfeits reach any match screen
-  if (vs.st.phase === 'over' && vs.st.forfeit !== undefined && !vs.duel) { if (VS_BAR.includes(mode) || mode === 'vs') { mode = 'vsend'; vsForget(); render(); window.scrollTo(0, 0); } return; }
-  if ((vs.duel || vs.duelErr) && !vs.played) { vs.played = true; vsForget(); vsPlayDuel(); }
+  if (!vs || !vs.st || mode === 'battle') return;
+  if (vs.st.phase === 'over' && vs.st.forfeit !== undefined && !vs.play?.over) {
+    if (VS_BAR.includes(mode) || mode === 'vs') { mode = 'vsend'; vsForget(); render(); window.scrollTo(0, 0); }
+    return;
+  }
+  if (mode !== 'vswait') return;
+  const f = vsFought();
+  if (f <= vs.seen) return;
+  const p = vsPlay(vs.st.date, ...vsSides(null), f);
+  if (typeof p === 'string') { vs.err = p; mode = 'vsend'; render(); return; }
+  vs.play = p;
+  vsRound(f);
 }
-async function vsPlayDuel() {
-  const d = vs!.duel, me = vsMe();
-  const mine = d ? (me === 0 ? d.a : d.b) : null;
-  if (!d || !mine) { mode = 'vsend'; render(); window.scrollTo(0, 0); return; }
-  await vsAnimate(true);
-  if (mode === 'battle') { mode = 'vsend'; render(); window.scrollTo(0, 0); }
-}
-/** Play one bout in the arena: yours (you against their champion) or theirs. */
-async function vsAnimate(mine: boolean) {
-  const d = vs?.duel; if (!d) return;
-  const me = vsMe(), side = mine ? me : 1 - me;
-  const b = side === 0 ? d.a : d.b, r = side === 0 ? d.ra : d.rb;
-  if (!b) return;
+const vsBanner = (r: PvpResult, me: number): [string, string] =>
+  r.winner === me ? ['Round won', ''] : r.winner === -1 ? [r.timeout ? 'Draw' : '', 'You fall together'] : ['', 'Round lost'];
+/** Play round k in the arena, then go on to the reward (or the result). */
+async function vsRound(k: number) {
+  const p = vs!.play!, me = vsMe(), r = p.rounds[k - 1];
   const my = ++token;
-  const nm = mine ? name : vsOpp().name, foe = mine ? vsOpp().name : name;
-  duelBanner = [`${foe} is beaten`, b.timeout ? 'Time!' : `${nm} ${mine ? 'fall' : 'falls'}`];
-  if (mine) duelBanner[1] = b.timeout ? 'Time!' : 'You fall';
-  mode = 'battle'; view = { run: r, name: nm }; render(); window.scrollTo(0, 0);
-  await animate(my, b.events, b.foes);
+  duelBanner = vsBanner(r, me);
+  view = { run: me === 0 ? p.ra : p.rb, name };
+  mode = 'battle'; hover = ''; render(); window.scrollTo(0, 0);
+  const v = me === 0 ? r.a : r.b;
+  const done = await animate(my, v.events, v.foes);
+  duelBanner = null;
+  if (!vs || !done) return;
+  vs.seen = k;
+  run = me === 0 ? p.ra : p.rb; vs.run = run; view = { run, name };
+  if (p.over && k >= p.rounds.length) { mode = 'vsend'; vsSend(); vsForget(); }
+  else { mode = 'choice'; cursor = 0; vsSend(); }
+  render(); window.scrollTo(0, 0);
+}
+/** Watch a finished round again. */
+async function vsWatch(k: number) {
+  const p = vs?.play; if (!p || !p.rounds[k - 1]) return;
+  const me = vsMe(), r = p.rounds[k - 1], my = ++token;
+  duelBanner = vsBanner(r, me);
+  mode = 'battle'; view = { run: me === 0 ? p.ra : p.rb, name }; render(); window.scrollTo(0, 0);
+  const v = me === 0 ? r.a : r.b;
+  await animate(my, v.events, v.foes);
   duelBanner = null;
   if (my === token && mode === 'battle') { mode = 'vsend'; render(); window.scrollTo(0, 0); }
 }
-function vsWatch(mine: boolean) { if (vs?.duel) vsAnimate(mine); }
 
 function vsBarHtml() {
   if (!vs?.st) return '';
-  const o = vsOpp();
-  const where = o.done ? (o.dead ? 'fell' : 'ready for the duel') : o.cls ? `room ${Math.min(o.room + 1, DUEL_ROOM - 1)} of ${DUEL_ROOM - 1}` : 'picking a class';
+  const o = vsOpp(), [a, b] = vsScore();
+  const round = Math.min(VS_ROUNDS, vs.seen + 1);
+  const where = !o.cls ? 'picking a class' : o.ready > vs.seen ? `locked in for round ${round}` : `getting ready for round ${round}`;
   const off = !o.online && vs.st.phase === 'play' && !o.done ? ' · <span class="vs-off">offline: forfeits in 90s unless back</span>' : '';
-  return `<div class="vsbar" id="vsbar"><b>Vs ${h(o.name)}</b>${o.cls ? ` · ${h(clsName(o.cls))}` : ''} · ${where}${off}${vs.up ? '' : ' · <span class="vs-off">reconnecting…</span>'}</div>`;
+  return `<div class="vsbar" id="vsbar"><b>Vs ${h(o.name)}</b>${o.cls ? ` · ${h(clsName(o.cls))}` : ''} · you ${a}–${b} · ${where}${off}${vs.up ? '' : ' · <span class="vs-off">reconnecting…</span>'}</div>`;
 }
 function vsBarRefresh() { const el = document.getElementById('vsbar'); if (el) el.outerHTML = vsBarHtml(); }
-function vsOppCard() {
-  const o = vsOpp();
-  return `<div class="card boss"><h2>Room ${DUEL_ROOM}: ${h(o.name)}</h2>
+/** The reward screen's header after round n. */
+function vsChoiceBand(n: number) {
+  const r = vs?.play?.rounds[n - 1], me = vsMe(), o = vsOpp(), [a, b] = vsScore(n);
+  const head = !r ? `Round ${n}` : r.winner === me ? `Round ${n} won` : r.winner === -1 ? `Round ${n} drawn` : `Round ${n} lost`;
+  const fell = r && r.left[me] <= 0;
+  return `<section class="hero-band ${r && r.winner === me ? 'win' : r && r.winner !== -1 ? 'lose' : ''}"><h1>${head}</h1>
+    <p class="lede vs-keep">You ${a}–${b} ${h(o.name)}. ${fell ? 'You get back up at full HP. ' : ''}Pick one reward, then get ready for round ${n + 1}.</p>`;
+}
+/** The next-round card on the shop and stranger screens. */
+function vsNextCard(btn = true) {
+  const o = vsOpp(), n = run.room + 1, [a, b] = vsScore();
+  return `<div class="card next boss"><h2>Round ${n} of ${VS_ROUNDS}: ${h(o.name)}</h2>
     <div class="boss-row">${o.cls ? img(classSprite(o.cls, CLASSES.find(c => c.id === o.cls)?.color ?? '#ccc'), 'px big char boss-spr champ') : '<div class="vs-q">?</div>'}
-      <div><div class="boss-name">${h(o.name)}</div><div class="mute">${o.cls ? `the ${h(clsName(o.cls))}` : 'still choosing a class'}</div></div></div>
-    <p class="mute small vs-keep">In the duel each of you fights the other as a champion: one foe with their HP, defences and speed, and blows as strong as their build hits per turn (spells and statuses included). Win your bout while they lose theirs. If you both win, the faster kill takes it.</p></div>`;
+      <div><div class="boss-name">${h(o.name)}</div><div class="mute">${o.cls ? `the ${h(clsName(o.cls))}` : 'still choosing a class'} · you ${a}–${b}</div></div></div>
+    <p class="mute small vs-keep">You fight ${h(o.name)} with everything you both carry. Your build locks in when you step forward; the round starts once you're both there. First to ${VS_WINS} wins.</p>
+    ${btn ? `<button class="primary" data-act="fight">Face ${h(o.name)}</button>` : ''}</div>`;
 }
 
 function htmlVs() {
   if (!vs) return `
-  <section class="hero-band"><h1>Vs</h1><p class="lede vs-keep">Play the same dungeon as a friend, live. You both get the same three classes, the same shop, the same rooms and strangers. Clear rooms 1 to ${DUEL_ROOM - 1}, then duel each other instead of the boss.</p></section>
+  <section class="hero-band"><h1>Vs</h1><p class="lede vs-keep">Play the same dungeon as a friend, live. You both get the same three classes, the same shop and the same strangers, and every room is each other: ${VS_ROUNDS} rounds, first to ${VS_WINS} wins.</p></section>
   <section class="cols">
     <div class="card"><h2>Host</h2><p>Get a 6-digit code and send it to a friend.</p>
       <label class="field"><span>Your name</span><input id="name" maxlength="16" autocomplete="off" spellcheck="false" value="${h(name)}"></label>
@@ -1579,35 +1629,32 @@ function htmlVs() {
   return `<section class="hero-band"><h1>Vs ${h(vsOpp().name)}</h1></section><section class="btns center"><button class="primary" data-act="vs">Back to the match</button></section>`;
 }
 function htmlVsWait() {
-  const o = vsOpp(), me = vs?.st?.players[vsMe()];
-  const lede = run.dead ? `You fell in room ${run.room + 1}. If ${h(o.name)} falls too, whoever got further wins.` : `Your build is locked in. The duel starts when ${h(o.name)} reaches the end of room ${DUEL_ROOM - 1}.`;
-  return `<section class="hero-band ${run.dead ? 'lose' : ''}"><h1>${(vs?.duel || vs?.duelErr) ? 'The duel is ready' : `Waiting for ${h(o.name)}`}</h1><p class="lede vs-keep">${lede}</p></section>
+  const o = vsOpp(), n = run.room + 1;
+  return `<section class="hero-band"><h1>Waiting for ${h(o.name)}</h1><p class="lede vs-keep">Your build for round ${n} is locked in. The round starts when ${h(o.name)} steps forward too.</p></section>
   <section class="cols">
-    <div class="card"><h2>${h(name)}</h2><p>${h(sideLine(run))}${me?.done ? ' · locked in' : ''}</p>${myStats()}</div>
-    ${vsOppCard()}
+    <div class="card"><h2>${h(name)}</h2><p class="mute">${h(run.day.cls.name)} · level ${levelOf(run)}</p>${myStats()}</div>
+    ${vsNextCard(false)}
   </section>
   <section class="btns center"><button data-act="menu">Menu</button><button data-act="vsleave">Leave match</button></section>`;
 }
 function htmlVsEnd() {
   if (!vs?.st) return htmlVs();
-  const me = vsMe(), o = vsOpp(), d = vs.duel;
-  const forfeit = vs.st.phase === 'over' && vs.st.forfeit !== undefined && !d;
+  const me = vsMe(), o = vsOpp(), p = vs.play;
+  const forfeit = vs.st.forfeit !== undefined && !p?.over;
   let head = '', why = '', cls = '';
   if (forfeit) { const won = vs.st.forfeit !== me; head = won ? 'You win' : 'You forfeited'; cls = won ? 'win' : 'lose'; why = won ? `${o.name} left the match.` : 'You left the match.'; }
-  else if (!d) { head = 'Something went wrong'; why = `The duel could not be rebuilt: ${vs.duelErr}`; }
-  else { head = d.winner === -1 ? 'A draw' : d.winner === me ? 'You win' : `${o.name} wins`; cls = d.winner === -1 ? '' : d.winner === me ? 'win' : 'lose'; why = d.why; }
-  const boutCard = (side: number) => {
-    const b = d ? (side === 0 ? d.a : d.b) : null, r = d ? (side === 0 ? d.ra : d.rb) : null;
-    const who = side === me ? name : o.name, them = side === me ? o.name : name;
-    if (!r) return '';
-    const champ = d && b ? champion(side === 0 ? d.rb : d.ra, them, magicLean(side === 0 ? d.ra : d.rb)) : null;
-    return `<div class="card"><h2>${h(who)}</h2><p class="mute vs-keep">${h(sideLine(r))}</p>
-      ${b ? `<p class="vs-keep">${b.won ? `Beat ${h(them)}'s champion in <b>${b.rounds}</b> rounds with ${Math.round(b.hpLeft * 100)}% HP left.` : b.timeout ? `Ran out of time after ${b.rounds} rounds, ${Math.round(b.dmg * 100)}% of the way through ${h(them)}'s champion.` : `Fell to ${h(them)}'s champion after <b>${b.rounds}</b> rounds, ${Math.round(b.dmg * 100)}% of the way through it.`}</p>
-      ${champ ? `<p class="mute small vs-keep">${h(them)}'s champion: ${champ.hp} HP, ${champ.atk || champ.mag} per blow (${champ.mag ? 'magic' : 'physical'}), ${champ.def} DEF, ${champ.spd} SPD.</p>` : ''}
-      <button data-act="vswatch:${side === me ? 'me' : 'opp'}">${side === me ? 'Watch your bout' : `Watch ${h(o.name)}'s bout`}</button>` : `<p>${r.dead ? `Fell in room ${r.room + 1}.` : 'Reached the duel.'}</p>`}</div>`;
-  };
+  else if (!p) { head = 'Something went wrong'; why = `The match could not be rebuilt: ${vs.err}`; }
+  else {
+    const [a, b] = vsScore(p.rounds.length);
+    head = a === b ? 'A draw' : a > b ? 'You win' : `${o.name} wins`; cls = a === b ? '' : a > b ? 'win' : 'lose';
+    why = `${a}–${b} after ${p.rounds.length} round${p.rounds.length > 1 ? 's' : ''}.`;
+  }
+  const rows = (p?.rounds ?? []).slice(0, vs.seen).map((r, i) => {
+    const res = r.winner === me ? 'You won' : r.winner === -1 ? (r.timeout ? 'Draw on time' : 'You fell together') : `${h(o.name)} won`;
+    return `<li><b>Round ${i + 1}</b> <span>${res}${r.timeout ? '' : ` in ${r.rounds} round${r.rounds > 1 ? 's' : ''} of blows`}</span> <button data-act="vswatch:${i + 1}">Watch</button></li>`;
+  }).join('');
   return `<section class="hero-band ${cls}"><h1>${h(head)}</h1><p class="lede vs-keep">${h(why)}</p></section>
-  ${d ? `<section class="cols">${boutCard(me)}${boutCard(1 - me)}</section>` : ''}
+  ${rows ? `<section class="card"><h2>Rounds</h2><ul class="abil full vs-rounds">${rows}</ul></section>` : ''}
   <section class="btns center"><button class="primary" data-act="vsnew">New match</button><button data-act="menu">Menu</button></section>`;
 }
 // A reload mid-match rejoins it with the run rebuilt from its moves.
@@ -1641,7 +1688,7 @@ function act(a: string) {
   else if (k === 'vsleave') vsLeave();
   else if (k === 'vsnew') { vsLeave(); }
   else if (k === 'vscopy') { try { navigator.clipboard.writeText(vs?.code ?? ''); } catch {} const c = document.getElementById('vscopied'); if (c) c.textContent = 'Copied.'; }
-  else if (k === 'vswatch') vsWatch(v === 'me');
+  else if (k === 'vswatch') vsWatch(+v);
   else if (k === 'resume') resumeSave();
   else if (k === 'infboard') { showInfinite = !showInfinite; render(); }
   else if (k === 'hideprac') { hidePractice = !hidePractice; render(); }
