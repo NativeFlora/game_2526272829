@@ -55,8 +55,8 @@ export function boardDb() {
 }
 
 // ---------- shared replays: short links ----------
-/** A replay as stored on the server: day, class, name, purchases, choices, and 1 if the hero died. */
-export interface SharedReplay { d: string; c: string; n: string; s: unknown[]; ch: unknown[]; x: 0 | 1 }
+/** A replay as stored on the server: the packed decisions (src/replaycode.ts) and the hero's name. */
+export interface SharedReplay { r: string; n: string }
 /** Short codes: 6 characters with no look-alikes. Kept in step with worker/src/index.ts. */
 export const SHARE_CODE = /^[23456789abcdefghjkmnpqrstuvwxyz]{6}$/;
 

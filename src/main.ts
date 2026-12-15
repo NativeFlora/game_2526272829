@@ -10,7 +10,8 @@ import { synergy } from './synergy';
 import { MOD_ELEM, ELEM_COLOR } from './content';
 import { spellOf, itemSprite, skillSprite, coinSprite, starSprite, classSprite, monsterSprite, shapeSprite, kNpc } from './sprites';
 import { boonIcon, levelText, Offer } from './npc';
-import { boardDb, boardUid, uploadReplay, fetchReplay, openedCode, shareBase, SharedReplay } from './board';
+import { boardDb, boardUid, uploadReplay, fetchReplay, openedCode, shareBase } from './board';
+import { packReplay, unpackReplay } from './replaycode';
 import { vsPlay, vsNeed, VsMatchPlay, VsSide, VS_ROUNDS, VS_WINS } from './duel';
 import { VsLink, VsState, VsPlayer, hostMatch, vsOnline } from './vsnet';
 
@@ -246,9 +247,14 @@ function htmlBoard() {
 }
 // ---------- replays: a run's day, class, name, purchases and choices. Shared as short links (dunge.io/<code>),
 // kept in this browser as text; older replay files can still be loaded. ----------
-const REPLAY_TAG = 'DUNGEIO-REPLAY-1:';
-const replayData = (e: Entry): SharedReplay => ({ d: e.date, c: e.cls, n: e.name, s: e.stages, ch: e.choices, x: e.dead ? 1 : 0 });
+const REPLAY_TAG = 'DUNGEIO-REPLAY-1:', PACKED_TAG = 'DUNGEIO-REPLAY-2:';
+const replayData = (e: Entry) => ({ d: e.date, c: e.cls, n: e.name, s: e.stages, ch: e.choices, x: (e.dead ? 1 : 0) as 0 | 1 });
+/** A run's decisions packed into a few characters (src/replaycode.ts), or null for the odd old run that won't pack. */
+function packed(e: Entry): string | null { try { return packReplay(replayData(e)); } catch { return null; } }
+/** A replay as text, for this browser's list: `DUNGEIO-REPLAY-2:<packed>:<name>`, or the old JSON form if it won't pack. */
 function encodeReplay(e: Entry): string {
+  const p = packed(e);
+  if (p) return `${PACKED_TAG}${p}:${e.name}`;
   const bytes = new TextEncoder().encode(JSON.stringify(replayData(e)));
   let bin = ''; bytes.forEach(b => { bin += String.fromCharCode(b); });
   return REPLAY_TAG + btoa(bin);
@@ -260,12 +266,13 @@ function decodeReplay(text: string): Entry | string {
   if (decoded.has(t)) return decoded.get(t)!;
   let out: Entry | string;
   try {
+    if (t.startsWith(PACKED_TAG)) { const b = t.slice(PACKED_TAG.length), i = b.indexOf(':'); return remember(t, replayEntry({ ...unpackReplay(b.slice(0, i)), n: b.slice(i + 1) })); }
     if (!t.startsWith(REPLAY_TAG)) throw new Error('tag');
     out = replayEntry(JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(t.slice(REPLAY_TAG.length).replace(/\s+/g, '')), c => c.charCodeAt(0)))));
   } catch { out = "That isn't a dunge.io replay file."; }
-  decoded.set(t, out);
-  return out;
+  return remember(t, out);
 }
+function remember(t: string, out: Entry | string) { decoded.set(t, out); return out; }
 function replayEntry(o: any): Entry | string {
   const r = replay(String(o.d), String(o.c), o.s, o.ch, !o.x);
   return typeof r === 'string' ? `That replay doesn't check out (${r}).`
@@ -286,8 +293,10 @@ async function shareReplay(e: Entry, btn: HTMLElement | null) {
   const key = encodeReplay(e);
   let link = shareLinks.get(key);
   if (!link) {
+    const p = packed(e);
+    if (!p) { say("This replay is from an older version of the game and can't be shared."); return; }
     if (btn) { btn.textContent = 'Sharing…'; (btn as HTMLButtonElement).disabled = true; }
-    try { link = shareBase() + await uploadReplay(replayData(e)); shareLinks.set(key, link); }
+    try { link = shareBase() + await uploadReplay({ r: p, n: e.name }); shareLinks.set(key, link); }
     catch (err) { say((err as Error).message === 'limit' ? 'Too many shares today. Try again tomorrow.' : "Couldn't reach the server. Try again in a moment."); }
     finally { if (btn) { btn.textContent = label; (btn as HTMLButtonElement).disabled = false; } }
     if (!link) return;
@@ -302,7 +311,7 @@ async function shareReplay(e: Entry, btn: HTMLElement | null) {
 /** Opened from a short link: fetch that replay, keep it in this browser and play it. */
 async function openShared(code: string) {
   let e: Entry | string;
-  try { const o = await fetchReplay(code); e = o ? replayEntry(o) : "That replay link doesn't exist."; }
+  try { const o = await fetchReplay(code); e = o ? replayEntry({ ...unpackReplay(o.r), n: o.n }) : "That replay link doesn't exist."; }
   catch { e = "Couldn't load that replay. Check your connection and reload."; }
   // straight to the replay (or the replays card, if it won't open): no home field
   paintBackdrops(); homeEl.hidden = true; homeEl.innerHTML = ''; document.body.classList.remove('at-home');

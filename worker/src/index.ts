@@ -1,6 +1,7 @@
 // dunge.io daily board. GET /runs?date=YYYY-MM-DD lists the day's runs; POST /runs {player, run} adds one.
 // One run per player per day; runs are re-simulated by every client before they're shown.
-// Shared replays: POST /r {run} stores a replay (never on the board) and returns its short code; GET /r/<code> reads it.
+// Shared replays: POST /r {run: {r, n}} stores a packed replay (src/replaycode.ts) and the hero's name, never on the board,
+// and returns its short code; GET /r/<code> reads it.
 // Names with slurs or profanity are stored as "Anonymous" (src/names.ts, shared with the game).
 import { DurableObject } from 'cloudflare:workers';
 import { cleanName } from '../../src/names';
@@ -99,15 +100,14 @@ export default {
       if (req.headers.get('Upgrade') !== 'websocket') return json({ error: 'expected websocket' }, 426);
       return env.MATCH.get(env.MATCH.idFromName(vs[1])).fetch(req);
     }
-    // Shared replays: any day (random delves too), checked for shape here and re-simulated by whoever opens them.
+    // Shared replays: any day (random delves too). The packed decisions are unpacked and re-simulated by whoever opens them.
     if (url.pathname === '/r' && req.method === 'POST') {
       const text = await req.text();
-      if (text.length > MAX_RUN + 200) return json({ error: 'too big' }, 413);
+      if (text.length > 2000) return json({ error: 'too big' }, 413);
       let run: any;
       try { ({ run } = JSON.parse(text)); } catch { return json({ error: 'bad json' }, 400); }
-      if (!run || typeof run !== 'object' || typeof run.d !== 'string' || !DATE.test(run.d) || run.d > today(1)
-        || typeof run.c !== 'string' || run.c.length > 40 || !Array.isArray(run.s) || !Array.isArray(run.ch)) return json({ error: 'bad run' }, 400);
-      const clean = JSON.stringify({ d: run.d, c: run.c, n: cleanName(String(run.n ?? '')), s: run.s, ch: run.ch, x: run.x ? 1 : 0 });
+      if (!run || typeof run !== 'object' || typeof run.r !== 'string' || !/^[A-Za-z0-9_-]{1,1000}$/.test(run.r)) return json({ error: 'bad run' }, 400);
+      const clean = JSON.stringify({ r: run.r, n: cleanName(String(run.n ?? '').slice(0, 32)) });
       const ip = await sha((req.headers.get('CF-Connecting-IP') ?? '') + today());
       const code = await shares(env).add(await sha(clean), ip, clean);
       return code === 'limit' ? json({ error: 'limit' }, 429) : json({ code }, 201);
