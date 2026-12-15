@@ -13,6 +13,11 @@ class_name = "Day"
 name = "MATCH"
 class_name = "Match"
 
+# One holds every shared replay (short links), apart from the daily boards.
+[[durable_objects.bindings]]
+name = "SHARES"
+class_name = "Shares"
+
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["Day"]
@@ -20,6 +25,10 @@ new_sqlite_classes = ["Day"]
 [[migrations]]
 tag = "v2"
 new_sqlite_classes = ["Match"]
+
+[[migrations]]
+tag = "v3"
+new_sqlite_classes = ["Shares"]
 
 # To serve from api.dunge.io once dunge.io's DNS is on Cloudflare, uncomment:
 # routes = [{ pattern = "api.dunge.io", custom_domain = true }]
