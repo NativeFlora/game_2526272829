@@ -10,7 +10,8 @@ import { synergy } from './synergy';
 import { MOD_ELEM, ELEM_COLOR } from './content';
 import { spellOf, itemSprite, skillSprite, coinSprite, starSprite, classSprite, monsterSprite, shapeSprite, kNpc } from './sprites';
 import { boonIcon, levelText, Offer } from './npc';
-import { boardDb, boardUid } from './board';
+import { boardDb, boardUid, uploadReplay, fetchReplay, openedCode, shareBase } from './board';
+import { packReplay, unpackReplay } from './replaycode';
 import { vsPlay, vsNeed, VsMatchPlay, VsSide, VS_ROUNDS, VS_WINS } from './duel';
 import { VsLink, VsState, VsPlayer, hostMatch, vsOnline } from './vsnet';
 
@@ -244,10 +245,17 @@ function htmlBoard() {
     ` : ''}
   </section>`;
 }
-// ---------- replay files: a run's day, class, name, purchases and choices, as text anyone can load to watch ----------
-const REPLAY_TAG = 'DUNGEIO-REPLAY-1:';
+// ---------- replays: a run's day, class, name, purchases and choices. Shared as short links (dunge.io/<code>),
+// kept in this browser as text; older replay files can still be loaded. ----------
+const REPLAY_TAG = 'DUNGEIO-REPLAY-1:', PACKED_TAG = 'DUNGEIO-REPLAY-2:';
+const replayData = (e: Entry) => ({ d: e.date, c: e.cls, n: e.name, s: e.stages, ch: e.choices, x: (e.dead ? 1 : 0) as 0 | 1 });
+/** A run's decisions packed into a few characters (src/replaycode.ts), or null for the odd old run that won't pack. */
+function packed(e: Entry): string | null { try { return packReplay(replayData(e)); } catch { return null; } }
+/** A replay as text, for this browser's list: `DUNGEIO-REPLAY-2:<packed>:<name>`, or the old JSON form if it won't pack. */
 function encodeReplay(e: Entry): string {
-  const bytes = new TextEncoder().encode(JSON.stringify({ d: e.date, c: e.cls, n: e.name, s: e.stages, ch: e.choices, x: e.dead ? 1 : 0 }));
+  const p = packed(e);
+  if (p) return `${PACKED_TAG}${p}:${e.name}`;
+  const bytes = new TextEncoder().encode(JSON.stringify(replayData(e)));
   let bin = ''; bytes.forEach(b => { bin += String.fromCharCode(b); });
   return REPLAY_TAG + btoa(bin);
 }
@@ -258,28 +266,58 @@ function decodeReplay(text: string): Entry | string {
   if (decoded.has(t)) return decoded.get(t)!;
   let out: Entry | string;
   try {
+    if (t.startsWith(PACKED_TAG)) { const b = t.slice(PACKED_TAG.length), i = b.indexOf(':'); return remember(t, replayEntry({ ...unpackReplay(b.slice(0, i)), n: b.slice(i + 1) })); }
     if (!t.startsWith(REPLAY_TAG)) throw new Error('tag');
-    const o = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(t.slice(REPLAY_TAG.length).replace(/\s+/g, '')), c => c.charCodeAt(0))));
-    const r = replay(String(o.d), String(o.c), o.s, o.ch, !o.x);
-    out = typeof r === 'string' ? `That replay doesn't check out (${r}).`
-      : { name: cleanName(o.n), date: String(o.d), cls: String(o.c), score: finalScore(r).total, rooms: r.room, dead: r.dead, killer: r.killer, stages: o.s, choices: o.ch, at: 0, ranked: false };
+    out = replayEntry(JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(t.slice(REPLAY_TAG.length).replace(/\s+/g, '')), c => c.charCodeAt(0)))));
   } catch { out = "That isn't a dunge.io replay file."; }
-  decoded.set(t, out);
-  return out;
+  return remember(t, out);
 }
-/** Save a replay file. Phones get the share sheet (Save to Files, Drive, messages…); elsewhere it downloads. */
-async function downloadReplay(e: Entry) {
-  const fname = `dungeio-${e.date}-${e.name.replace(/[^\w-]+/g, '_')}-${e.score}.txt`, text = encodeReplay(e);
+function remember(t: string, out: Entry | string) { decoded.set(t, out); return out; }
+function replayEntry(o: any): Entry | string {
+  const r = replay(String(o.d), String(o.c), o.s, o.ch, !o.x);
+  return typeof r === 'string' ? `That replay doesn't check out (${r}).`
+    : { name: cleanName(o.n), date: String(o.d), cls: String(o.c), score: finalScore(r).total, rooms: r.room, dead: r.dead, killer: r.killer, stages: o.s, choices: o.ch, at: 0, ranked: false };
+}
+/** Share a replay: upload it (it never joins a board), then hand over its short link: the share sheet on phones,
+ *  the clipboard elsewhere. The link also shows beside the button, to copy by hand if the clipboard is blocked. */
+const shareLinks = new Map<string, string>();
+async function shareReplay(e: Entry, btn: HTMLElement | null) {
+  const label = btn?.textContent ?? '';
+  const say = (t: string, link = '') => {
+    if (!btn?.isConnected) return;
+    let out = btn.closest('.card')?.querySelector<HTMLElement>('#rmsg') ?? btn.parentElement!.querySelector<HTMLElement>('.sharelink');
+    if (!out) { out = document.createElement('span'); out.className = 'sharelink small'; btn.insertAdjacentElement('afterend', out); }
+    out.innerHTML = link ? `${h(t)} <input readonly value="${h(link)}" size="${link.length}">` : h(t);
+    out.querySelector('input')?.select();
+  };
+  const key = encodeReplay(e);
+  let link = shareLinks.get(key);
+  if (!link) {
+    const p = packed(e);
+    if (!p) { say("This replay is from an older version of the game and can't be shared."); return; }
+    if (btn) { btn.textContent = 'Sharing…'; (btn as HTMLButtonElement).disabled = true; }
+    try { link = shareBase() + await uploadReplay({ r: p, n: e.name }); shareLinks.set(key, link); }
+    catch (err) { say((err as Error).message === 'limit' ? 'Too many shares today. Try again tomorrow.' : "Couldn't reach the server. Try again in a moment."); }
+    finally { if (btn) { btn.textContent = label; (btn as HTMLButtonElement).disabled = false; } }
+    if (!link) return;
+  }
   const coarse = (() => { try { return matchMedia('(hover: none) and (pointer: coarse)').matches; } catch { return false; } })();
-  try {
-    const file = new File([text], fname, { type: 'text/plain' });
-    if (coarse && navigator.canShare?.({ files: [file] })) { await navigator.share({ files: [file], title: `dunge.io replay: ${e.name}` }); return; }
-  } catch (err) { if ((err as Error)?.name === 'AbortError') return; /* share failed: fall back to a download */ }
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(new Blob([text], { type: 'text/plain' }));
-  a.download = fname; a.rel = 'noopener';
-  document.body.appendChild(a); a.click(); a.remove();
-  setTimeout(() => URL.revokeObjectURL(a.href), 60_000); // mobile browsers fetch the blob late
+  if (coarse && navigator.share) {
+    try { await navigator.share({ url: link, title: `dunge.io replay: ${e.name}`, text: `${e.name}: ${e.score.toLocaleString()} pts on dunge.io` }); say('Link:', link); return; }
+    catch (err) { if ((err as Error)?.name === 'AbortError') { say('Link:', link); return; } }
+  }
+  try { await navigator.clipboard.writeText(link); say('Link copied:', link); } catch { say('Link:', link); }
+}
+/** Opened from a short link: fetch that replay, keep it in this browser and play it. */
+async function openShared(code: string) {
+  let e: Entry | string;
+  try { const o = await fetchReplay(code); e = o ? replayEntry({ ...unpackReplay(o.r), n: o.n }) : "That replay link doesn't exist."; }
+  catch { e = "Couldn't load that replay. Check your connection and reload."; }
+  // straight to the replay (or the replays card, if it won't open): no home field
+  paintBackdrops(); homeEl.hidden = true; homeEl.innerHTML = ''; document.body.classList.remove('at-home');
+  if (typeof e === 'string') { replayMsg = e; mode = 'board'; render(); return; }
+  library.add(encodeReplay(e)); replayMsg = `Opened ${e.name}'s run from a link.`;
+  mode = 'board'; watch(e); // Back leads to the replays card
 }
 /** One file picker for the whole page, outside the re-rendered UI, so a re-render while the picker is open
  *  (phones resize the viewport around it) can't drop the chosen file. Any file type: phones often don't
@@ -302,11 +340,11 @@ let replayMsg = '';
 function htmlReplays(sel: Entry | null) {
   const lib = library.entries();
   const rows = lib.map((e, i) => { const cls = CLASSES.find(c => c.id === e.cls);
-    return `<li><span class="btag"><span class="bname">${h(e.name)}<em>${h(cls?.name ?? '')}</em></span><span class="mute">${h(e.date)} · ${e.dead ? `died in room ${e.rooms + 1}` : `cleared room ${e.rooms}`}</span></span><b>${e.score.toLocaleString()}</b><span class="libbtns"><button class="watchbtn" data-act="libw:${i}" data-tip="Watch this replay">▶</button><button class="watchbtn" data-act="libd:${i}" data-tip="Download this replay">⬇</button><button class="watchbtn" data-act="libx:${i}" data-tip="Remove from this browser">✕</button></span></li>`; }).join('');
+    return `<li><span class="btag"><span class="bname">${h(e.name)}<em>${h(cls?.name ?? '')}</em></span><span class="mute">${h(e.date)} · ${e.dead ? `died in room ${e.rooms + 1}` : `cleared room ${e.rooms}`}</span></span><b>${e.score.toLocaleString()}</b><span class="libbtns"><button class="watchbtn" data-act="libw:${i}" data-tip="Watch this replay">▶</button><button class="watchbtn" data-act="libd:${i}" data-tip="Share a link to this replay">🔗</button><button class="watchbtn" data-act="libx:${i}" data-tip="Remove from this browser">✕</button></span></li>`; }).join('');
   return `<div class="card"><h2>Replays</h2>
-    <p class="mute small">A replay is a small text file holding a run's day, class and choices. Anyone can load it here to watch the run.</p>
-    <div class="btns">${sel ? `<button data-act="dlsel" data-tip="Download ${h(sel.name)}'s run as a replay file">Download run</button><button data-act="savesel" data-tip="Keep ${h(sel.name)}'s run in this browser">Save here</button>` : ''}<button class="primary" data-act="upload">Load replay file</button></div>
-    <p class="mute small" id="rmsg">${h(replayMsg)}</p>
+    <p class="mute small">A replay holds a run's day, class and choices. Share one as a short link: anyone who opens it watches the run. Shared replays never join a board.</p>
+    <div class="btns">${sel ? `<button data-act="dlsel" data-tip="Copy a short link to ${h(sel.name)}'s run">Share run</button><button data-act="savesel" data-tip="Keep ${h(sel.name)}'s run in this browser">Save here</button>` : ''}<button data-act="upload" data-tip="Open a replay file saved by an older version of the game">Load replay file</button></div>
+    <p class="small" id="rmsg">${h(replayMsg)}</p>
     <h3>Saved in this browser</h3>
     <ol class="board">${rows || '<li class="empty"><span class="mute">No saved replays yet.</span></li>'}</ol>
   </div>`;
@@ -1326,7 +1364,7 @@ async function watch(e: Entry) {
     [`Final score ${f.total.toLocaleString()}`, 'y']]);
   // the replay stays on its last screen until you leave it
   const ctl = screen.querySelector('.ctl');
-  if (ctl) ctl.innerHTML = '<button data-bact="again">Watch again</button><button data-bact="dl">Download replay</button><span class="sp"></span><button class="primary" data-bact="stop">Back</button>';
+  if (ctl) ctl.innerHTML = '<button data-bact="again">Watch again</button><button data-bact="dl">Share replay</button><span class="sp"></span><button class="primary" data-bact="stop">Back</button>';
 }
 function stopWatching() {
   speed = 1; rlOpen(false); token++; watching = null; paused = false; view = { run, name }; mode = backTo; render(); }
@@ -1394,7 +1432,7 @@ function htmlEnd() {
       ${top ? `<button class="primary" data-act="watch">Watch top run (${h(top.name)})</button>` : ''}
     `}</div>
   </section>
-  <section class="btns center"><button class="primary" data-act="menu">Menu</button><button data-act="new">${isRandom() ? "Back to today's delve" : 'New run'}</button>${isRandom() ? '' : '<button data-act="random">Random delve</button>'}<button data-act="copy">Copy result</button><button data-act="dlrun">Download replay</button><span id="copied" class="mute small"></span></section>`;
+  <section class="btns center"><button class="primary" data-act="menu">Menu</button><button data-act="new">${isRandom() ? "Back to today's delve" : 'New run'}</button>${isRandom() ? '' : '<button data-act="random">Random delve</button>'}<button data-act="copy">Copy result</button><button data-act="dlrun">Share replay</button><span id="copied" class="mute small"></span></section>`;
 }
 function shareText() {
   const b = lifeStart(run.choices), ch = run.choices.slice(b);
@@ -1404,7 +1442,7 @@ function shareText() {
   const cleared = Math.max(0, run.room);
   return `dunge.io · ${isRandom() ? `random delve (${run.day.date})` : DATE}\n${cleanName(name)} the ${run.day.cls.name}: ${cleared} room${cleared === 1 ? '' : 's'} cleared · ${lastFinal.total.toLocaleString()} pts\n${path}\n${link}`;
 }
-/** The finished run as a board entry, for its replay file (random delves aren't on the board). */
+/** The finished run as a board entry, for sharing its replay (random delves aren't on the board). */
 function runEntry(): Entry {
   return { name: cleanName(name), date: run.day.date, cls: run.cls, score: lastFinal.total, rooms: run.room, dead: run.dead, killer: run.killer, stages: run.stages, choices: run.choices, at: lastAt, ranked: false };
 }
@@ -1674,7 +1712,12 @@ setTimeout(() => {
   vsConnect(saved.code, saved.sv);
 }, 0);
 
+// Opened from a short link (dunge.io/<code>): play that replay.
+setTimeout(() => { const code = openedCode(); if (code) openShared(code); }, 0);
+
 // ---------- input ----------
+/** The element whose click is being handled by act(), for actions that report back beside their button. */
+let actEl: HTMLElement | null = null;
 function act(a: string) {
   const [k, v] = a.split(':');
   if (k === 'start') { if (!inVs() && readSave() && !store.board().some(e => e.ranked)) warnOverride(); else startRun(); }
@@ -1714,11 +1757,11 @@ function act(a: string) {
   else if (k === 'board') { replayMsg = ''; mode = 'board'; render(); window.scrollTo(0, 0); }
   else if (k === 'upload') replayPicker.click();
   else if (k === 'dlsel' || k === 'savesel') { const b = boardEntries(); const e = (picked && b.find(x => x.at === picked!.at && x.score === picked!.score)) || myDaily() || b[0];
-    if (e) { if (k === 'dlsel') downloadReplay(e); else { library.add(encodeReplay(e)); replayMsg = `Saved ${e.name}'s run in this browser.`; render(); } } }
+    if (e) { if (k === 'dlsel') shareReplay(e, actEl); else { library.add(encodeReplay(e)); replayMsg = `Saved ${e.name}'s run in this browser.`; render(); } } }
   else if (k === 'libw') { const e = library.entries()[+v]; if (e) watch(e); }
-  else if (k === 'libd') { const e = library.entries()[+v]; if (e) downloadReplay(e); }
+  else if (k === 'libd') { const e = library.entries()[+v]; if (e) shareReplay(e, actEl); }
   else if (k === 'libx') { library.drop(+v); render(); }
-  else if (k === 'dlrun') downloadReplay(runEntry());
+  else if (k === 'dlrun') shareReplay(runEntry(), actEl);
 }
 /** Tooltip modes, cycled by the header button: 0 full (text in boxes, keywords link to the almanac), 1 the same text
  *  without links, 2 names only (no descriptions, no hover tips). */
@@ -1857,7 +1900,7 @@ document.querySelector('header')!.addEventListener('click', e => {
 });
 ui.addEventListener('click', e => {
   const t = (e.target as HTMLElement).closest('[data-act]') as HTMLElement | null;
-  if (t) act(t.dataset.act!);
+  if (t) { actEl = t; act(t.dataset.act!); actEl = null; }
 });
 ui.addEventListener('mouseover', e => {
   const t = (e.target as HTMLElement).closest('[data-hover]') as HTMLElement | null;
@@ -1909,7 +1952,7 @@ screen.addEventListener('click', e => {
   if (!t || mode !== 'battle') return;
   const [k, v] = t.dataset.bact!.split(':');
   if (k === 'speed') { speed = +v; refreshCtl(); } else if (k === 'pause') setPaused(!paused); else if (k === 'skip') { skip = true; setPaused(false); } else if (k === 'stop') stopWatching();
-  else if (k === 'again' && watching) watch(watching); else if (k === 'dl' && watching) downloadReplay(watching);
+  else if (k === 'again' && watching) watch(watching); else if (k === 'dl' && watching) shareReplay(watching, t);
 });
 
 // ---------- tooltips: one floating box, kept inside the screen ----------
