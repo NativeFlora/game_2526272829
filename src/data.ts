@@ -46,7 +46,7 @@ export const STATUS_INFO: Record<Status, { name: string; icon: string; color: st
   poison: { name: 'Poison', icon: '☠', color: '#8ae05a', desc: 'Each turn: takes 1x its stacks as damage. Never fades.' },
   bleed: { name: 'Bleed', icon: '🩸', color: '#ff5a7a', desc: 'On its attack: takes 2x its stacks as damage, then loses one stack.' },
   wet: { name: 'Wet', icon: '💧', color: '#4ab0ff', desc: 'Soaked. Oil and Wet repel: whichever came first washes the other away.' },
-  oil: { name: 'Oil', icon: '🛢', color: '#c0a060', desc: 'Slicked: +1 Evade per stack against its attacks. Halves each turn, like Burn. Oil and Wet repel: whichever came first washes the other away.' },
+  oil: { name: 'Oil', icon: '🛢', color: '#c0a060', desc: 'Slippery: it gets +1 Evade per stack against your weapon hits (max 5). Halves each turn, like Burn. Fuel for Explosion. Oil and Wet repel: whichever came first washes the other away.' },
   mark: { name: 'Mark', icon: '◎', color: '#ff5ad0', desc: 'Takes +10% damage from everything per stack (max 10).' },
   confuse: { name: 'Confusion', icon: '💫', color: '#d176d0', desc: 'From Seizure (Poison + Shock) or Madness. Its next attack hits another foe (or itself) for half damage instead of you. Then it is Guarded.' },
   tracked: { name: 'Tracked', icon: '🎯', color: '#ff706d', desc: "Can't evade your blows, takes +20% from hits, and its Bleed never fades." },
@@ -390,7 +390,7 @@ Object.assign(SPELLS, NEW_SPELLS, MORE_SPELLS);
 /** Descriptions come from what each mod does (describe.ts): written after pricing, which still reads the old text. */
 for (const m of [...ITEMS, ...SKILLS]) m.desc = describe(m, SPELLS, spellMp);
 
-export type Ability = 'swift' | 'poison' | 'drain' | 'regen' | 'enrage' | 'bolt' | 'heal' | 'breath' | 'ethereal' | 'arcane' | 'armored' | 'track'
+export type Ability = 'oiler' | 'swift' | 'poison' | 'drain' | 'regen' | 'enrage' | 'bolt' | 'heal' | 'breath' | 'ethereal' | 'arcane' | 'armored' | 'track'
   | 'venom' | 'scorch' | 'zap' | 'rally' | 'frenzy' | 'cleanse' | 'harden' | 'summon' | 'spikes';
 /** Extra tricks an elite can roll: one from room 2, two from room 4. */
 export const ELITE_TRAITS: Ability[] = ['venom', 'scorch', 'zap', 'rally', 'frenzy', 'cleanse', 'harden', 'spikes'];
@@ -404,7 +404,7 @@ export type HeroCond = 'bleed' | 'mark' | 'burn' | 'chill' | 'poison' | 'tracked
 /** Infinite mode: foes grow exponentially from this room, and some of them track you. */
 export const HARD_FROM = 20;
 export const ABILITY_DESC: Record<Ability, string> = {
-  swift: 'evades every 6th blow', poison: 'poisons', drain: 'drains life', regen: 'regenerates', enrage: 'enrages',
+  oiler: 'oils its allies', swift: 'evades every 6th blow', poison: 'poisons', drain: 'drains life', regen: 'regenerates', enrage: 'enrages',
   bolt: 'casts bolts', heal: 'heals allies', breath: 'breathes fire', ethereal: 'magic attacks', arcane: 'casts its blows', armored: 'armored', track: 'tracks you',
   venom: 'opens with poison', scorch: 'opens with fire', zap: 'shocks you', rally: 'rallies allies', frenzy: 'grows stronger', cleanse: 'cleanses itself',
   harden: 'hardens', summon: 'summons minions', spikes: 'spiked',
@@ -416,7 +416,7 @@ export interface MonsterType {
 
 export const MONSTERS: MonsterType[] = [
   { ch: 'r', name: 'rat', hp: 8, atk: 3, def: 0, mag: 0, spd: 18, abil: ['swift'], minRoom: 1, art: ['', ' (\\_/)', '~( r )>'] },
-  { ch: 'k', name: 'kobold', hp: 12, atk: 4, def: 0, mag: 0, spd: 10, abil: [], minRoom: 1, art: [' k ', '/|\\-', '/ \\'] },
+  { ch: 'k', name: 'kobold', hp: 12, atk: 4, def: 0, mag: 0, spd: 10, abil: ['oiler'], minRoom: 1, art: [' k ', '/|\\-', '/ \\'] },
   { ch: 'b', name: 'bat', hp: 9, atk: 3, def: 0, mag: 0, spd: 22, abil: ['swift'], minRoom: 1, art: ['/\\ /\\', '  b  ', ''] },
   { ch: 'j', name: 'jackal', hp: 11, atk: 5, def: 0, mag: 0, spd: 18, abil: [], minRoom: 2, art: ['    _j', '~(___)', ' // \\\\'] },
   { ch: 'h', name: 'hobgoblin', hp: 18, atk: 6, def: 1, mag: 0, spd: 8, abil: [], minRoom: 3, art: [' (h)', '-/|\\', ' / \\'] },
@@ -446,7 +446,7 @@ export const THEMES: Record<string, { foes: string[]; count: number; str: number
   xorn: { foes: ['bat', 'rat', 'snake', 'troll'], count: 0, str: 1, note: 'cave crawlers' },
   minotaur: { foes: ['jackal', 'orc', 'centaur', 'troll'], count: 0, str: 1, note: 'labyrinth beasts' },
   lich: { foes: ['bat', 'skeleton', 'zombie', 'wraith'], count: 2, str: 0.55, note: 'hordes of weak undead' },
-  dragon: { foes: ['snake', 'drake', 'centaur', 'troll'], count: -1, str: 1.6, note: 'few, fierce drakes' },
+  dragon: { foes: ['kobold', 'drake', 'centaur', 'troll'], count: -1, str: 1.6, note: 'oily kobolds and fierce drakes' },
   deathknight: { foes: ['skeleton', 'zombie', 'skeleton', 'wraith'], count: 0, str: 0.9, note: 'the risen dead' },
   'spider broodmother': { foes: ['spider', 'bat', 'snake', 'spider'], count: 2, str: 0.55, note: 'swarms of spiders' },
   'ice king': { foes: ['bat', 'snowman', 'wraith', 'yeti'], count: 0, str: 1, note: 'frozen courtiers' },

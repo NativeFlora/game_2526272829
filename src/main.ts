@@ -694,7 +694,7 @@ const HERO_COND_TIP: Record<string, string> = {
   chill: '-1 SPD per stack, -1 a turn.', poison: 'HP loss each turn, then -1.', tracked: '', shock: '-2 HP per stack each turn, then -1.',
 };
 const ABILITY_TIP: Record<string, string> = {
-  swift: 'Evades every 6th hit.', poison: 'Hits Poison you.', drain: 'Heals half its damage.',
+  oiler: 'Each turn: Oil 2 on its strongest ally (or itself).', swift: 'Evades every 6th hit.', poison: 'Hits Poison you.', drain: 'Heals half its damage.',
   regen: 'Heals 4% HP a turn.', enrage: '+50% damage below half HP.', bolt: 'Magic bolt every 3rd turn.',
   heal: 'Heals an ally every 3rd turn.', breath: 'Fire breath every 4th turn.', ethereal: 'Magic attacks. No evading.', arcane: 'Its blows are magic: your MP absorbs them.',
   armored: 'Very high DEF.',
@@ -1103,7 +1103,7 @@ const elCol = (el?: string) => (el && el in STATUS_INFO ? STATUS_INFO[el as Stat
 /** One-line condition text for badges and boxes; the almanac keeps the full rules. */
 const STATUS_SHORT: Partial<Record<Status, string>> = {
   burn: '2x stacks as damage each turn, then halves.', chill: '-1 SPD per stack. 5: Frozen.', shock: 'Next hit +15% per stack.', poison: '1x stacks as damage each turn. Never fades.',
-  bleed: 'Damage when it attacks, then -1.', wet: 'Soaked. Repels Oil.', oil: '+1 Evade per stack vs it. Halves each turn. Repels Wet.',
+  bleed: 'Damage when it attacks, then -1.', wet: 'Soaked. Repels Oil.', oil: '+1 Evade per stack vs your hits (max 5). Halves each turn. Repels Wet.',
   mark: '+10% damage taken per stack.', confuse: 'Next attack hits another foe.', tracked: "Can't evade. +20% damage taken.",
 };
 const HERO_BADGE: Record<string, [string, string, string]> = {
@@ -1826,7 +1826,7 @@ function almanacHtml(page = almPage) {
     ['SPD', 'Turn order. Battles run in rounds and you act once a round. Each foe is compared with you alone: every full 10 SPD it has over you gives it one more action a round (8 vs 28: three), and every full 10 you have over it makes it wait a round longer. Within 10 you go one for one, the faster side first. Chill takes 1 SPD per stack; armour costs SPD (see Armour).'],
     ['Crit', 'A counter, not a chance: Crit +1 crits every 6th hit, +2 every 5th, up to +5 every 2nd. Past +5 it flips: +6 crits twice in a row, then misses one. Crit damage is 2x. Hits on Frozen foes also deal crit damage.'],
     ['Crit damage', 'Crits deal 2x. "+50% crit damage" makes it 2.5x.'],
-    ['Evade', 'The same counter for blows aimed at you: +1 evades every 6th blow, +5 every 2nd. Oil on the attacker adds +1 per stack. Magic can\'t be evaded.'],
+    ['Evade', 'The same counter for blows aimed at you: +1 evades every 6th blow, +5 every 2nd. Magic can\'t be evaded. Oiled foes evade your weapon hits the same way: +1 per stack of Oil.'],
     ['Rest', 'HP healed after each room.'],
     ['Spell rotation', 'Each turn: cast the next spell in your list if you have the MP, then attack with your weapon. The list loops forever. The first pass through it costs half MP, so more spells means more cheap casts. With too little MP you just attack.'],
     ['Splash', 'A share of each weapon hit lands on every other foe.'],
