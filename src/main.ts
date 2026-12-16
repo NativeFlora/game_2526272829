@@ -7,7 +7,7 @@ import {
 import { utcDate } from './rng';
 import { badName, cleanName } from './names';
 import { synergy } from './synergy';
-import { MOD_ELEM, ELEM_COLOR } from './content';
+import { MOD_ELEM, ELEM_COLOR, PETS } from './content';
 import { spellOf, itemSprite, skillSprite, coinSprite, starSprite, classSprite, monsterSprite, shapeSprite, kNpc } from './sprites';
 import { boonIcon, levelText, Offer } from './npc';
 import { boardDb, boardUid, uploadReplay, fetchReplay, openedCode, shareBase } from './board';
@@ -398,10 +398,15 @@ const KW_COL: Record<string, string> = {};
   for (const [k, v] of Object.entries(STATUS_INFO)) { KW_COL[v.name] = v.color; if (adj[k]) KW_COL[adj[k]] = v.color; }
   KW_COL.Frozen = KW_COL.frozen = '#8ae0ff';
   for (const r of REACTIONS) KW_COL[r[0]] = REACT_COLOR[r[0]] ?? '#feae34';
-  Object.assign(KW_COL, { ATK: '#ff7a4a', DEF: '#a8b6cc', MAG: '#d176d0', RES: '#5ab8e8', SPD: '#43e1b3', HP: '#ff5a6a', MP: '#6a9cff', Crit: '#fee761', crit: '#fee761', Crits: '#fee761', Evade: '#69ffd4', Evades: '#69ffd4', barrier: '#aab7cc', Barrier: '#aab7cc', heal: '#43c08a', gold: '#e8b830', Reflect: '#c0cbdc', Execute: '#ff6a55', Rest: '#43c08a', Revive: '#ff706d', Spell: '#b08cff' });
+  Object.assign(KW_COL, { ATK: '#ff7a4a', DEF: '#a8b6cc', MAG: '#d176d0', SPD: '#43e1b3', HP: '#ff5a6a', MP: '#6a9cff', Crit: '#fee761', crit: '#fee761', Crits: '#fee761', Evade: '#69ffd4', Evades: '#69ffd4', barrier: '#aab7cc', Barrier: '#aab7cc', heal: '#43c08a', gold: '#e8b830', Reflect: '#c0cbdc', Execute: '#ff6a55', Rest: '#43c08a', Revive: '#ff706d', Spell: '#b08cff' });
 }
-Object.assign(KW_COL, { Splash: '#c0cbdc', Lifesteal: '#ff5a6a', Overkill: '#ff6a55', Battered: '#a8b6cc', 'Battle start': '#feae34', 'On kill': '#feae34', XP: '#8ac0d8', Gold: '#e8b830' });
-const KW_RE = new RegExp(`\\b(${Object.keys(KW_COL).sort((a, b) => b.length - a.length).join('|')})\\b`, 'g');
+Object.assign(KW_COL, { Splash: '#c0cbdc', Lifesteal: '#ff5a6a', Overkill: '#ff6a55', Battered: '#a8b6cc', XP: '#8ac0d8', Gold: '#e8b830', Block: '#aab7cc', Guarded: '#aab7cc' });
+/** Trigger keywords that open an effect line ("On attack:", "Every 2nd turn:"...). */
+const TRIGGER_WORDS = ['Battle start', 'Each turn', 'On attack', 'On defence', 'On block', 'On evade', 'On crit', 'On cast', 'On kill', 'On reaction', 'Room clear', 'Rotation loop', 'Below 50% HP', 'Below 25% HP', 'Each battle',
+  'On Burn', 'On Chill', 'On Shock', 'On Poison', 'On Bleed', 'On Wet', 'On Oil', 'On Mark', 'On Confusion', 'On Tracked'];
+for (const w of TRIGGER_WORDS) KW_COL[w] = '#feae34';
+KW_COL['(pet)'] = '#e07ab0';
+const KW_RE = new RegExp(`(?<![\\w(])(${Object.keys(KW_COL).sort((a, b) => b.length - a.length).map(k => k.replace(/[()]/g, '\\$&')).join('|')})(?![\\w)])`, 'g');
 /** Where a keyword is explained in the almanac: [page, entry]. Clicking a highlighted keyword opens it there. */
 const almSlug = (t: string) => t.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 const KW_ALM: Record<string, [string, string]> = {};
@@ -412,13 +417,16 @@ const KW_ALM: Record<string, [string, string]> = {};
   KW_ALM.Frozen = KW_ALM.frozen = ['cond', 'frozen'];
   for (const r of REACTIONS) KW_ALM[r[0]] = ['react', almSlug(r[0])];
   const t = (e: string) => ['terms', almSlug(e)] as [string, string];
-  Object.assign(KW_ALM, { HP: t('HP'), MP: t('MP'), ATK: t('ATK / DEF'), DEF: t('ATK / DEF'), MAG: t('MAG'), RES: t('MAG'), SPD: t('SPD'),
+  Object.assign(KW_ALM, { HP: t('HP'), MP: t('MP'), ATK: t('ATK / DEF'), DEF: t('ATK / DEF'), MAG: t('MAG'), SPD: t('SPD'),
     Crit: t('Crit'), crit: t('Crit'), Crits: t('Crit'), Evade: t('Evade'), Evades: t('Evade'), barrier: t('Barrier'), Barrier: t('Barrier'), Reflect: t('Reflect'),
     Execute: t('Execute'), Rest: t('Rest'), Spell: t('Spell rotation'), Splash: t('Splash'), Lifesteal: t('Lifesteal'), Overkill: t('Overkill'),
-    Battered: t('Battered'), 'Battle start': t('Battle start'), gold: t('Gold'), Gold: t('Gold'), XP: t('XP') });
+    Battered: t('Battered'), gold: t('Gold'), Gold: t('Gold'), XP: t('XP'), Block: t('Block'), '(pet)': t('Pets'), Guarded: ['cond', 'guarded'] });
+  for (const w of TRIGGER_WORDS) KW_ALM[w] = t('Triggers');
 }
+/** A multi-line description as tooltip lines, one bullet per effect. */
+const bullets = (d: string) => d.split('\n').map(l => `• ${l}`).join('\n');
 /** Escape, then colour every keyword; the ones the almanac explains are links to their entry. */
-const paintText = (s: string) => h(s).replace(KW_RE, w => { const a = tipMode === 0 ? KW_ALM[w] : undefined; /* links only in the full tooltip mode */ return `<span class="kw${a ? ' lk' : ''}" style="--kc:${KW_COL[w]}"${a ? ` data-k="${a[0]}:${a[1]}" role="link" tabindex="0"` : ''}>${w}</span>`; });
+const paintText = (s: string): string => s.includes('\n') ? s.split('\n').map(l => `<span class="dl">• ${paintText(l.replace(/^• /, ''))}</span>`).join('') : h(s).replace(KW_RE, w => { const a = tipMode === 0 ? KW_ALM[w] : undefined; /* links only in the full tooltip mode */ return `<span class="kw${a ? ' lk' : ''}" style="--kc:${KW_COL[w]}"${a ? ` data-k="${a[0]}:${a[1]}" role="link" tabindex="0"` : ''}>${w}</span>`; });
 const spriteOf = (m: Mod) => (isItem(m) ? itemSprite(m.id) : skillSprite(m.id));
 const img = (src: string, cls = 'px') => `<img class="${cls}" src="${src}" alt="">`;
 const heroImg = () => classSprite(view.run.day.cls.id, view.run.day.cls.color);
@@ -463,12 +471,13 @@ function inlineTips(root: HTMLElement) {
   root.querySelectorAll<HTMLElement>(INLINE_SEL).forEach(el => {
     if (el.closest('.hud') || el.querySelector('.tipin') || el.matches('.clscard')) return; // class cards list their ability lines already
     const lines = (el.dataset.tip ?? '').split('\n');
-    const body = (lines.length > 1 ? lines.slice(1) : lines).filter(l => l && !/^(No combos|Costs |You own|Usually |Worth )/.test(l));
+    let body = (lines.length > 1 ? lines.slice(1) : lines).filter(l => l && !/^(No combos|Costs |You own|Usually |Worth )/.test(l));
+    if (body[0]?.startsWith('• ')) body = body.filter(l => l.startsWith('• ')).map(l => l.slice(2)); // a description: every effect line
     if (el.matches('.kit-i') && lines.length > 1) body[0] = `${lines[0].replace(/ \(.*\)$/, '')}: ${body[0]}`;
     if (!body.length) return;
     const d = document.createElement('div'); d.className = 'tipin';
     d.innerHTML = el.matches('.offer') ? body.filter(l => l !== 'You own this.').map(paintText).join('<br>')
-      : paintText((el.matches('.stat, .foes li') ? body.slice(0, 2) : body.slice(0, 1)).join(' '));
+      : el.matches('.stat, .foes li') ? paintText(body.slice(0, 2).join(' ')) : paintText(body.join('\n'));
     el.appendChild(d); el.dataset.inline = '1';
   });
 }
@@ -558,8 +567,8 @@ const meter = (label: string, v: number, max: number, cls: string) =>
 
 // ---------- title ----------
 /** A class ability, one effect per line: its description split at each sentence. */
-const abilityLines = (c: HeroClass) => c.desc.split(/(?<=\.)\s+/);
-const abilityTip = (c: HeroClass) => `${c.ability}.\n${abilityLines(c).map(l => `- ${l}`).join('\n')}`;
+const abilityLines = (c: HeroClass) => c.desc.split('\n');
+const abilityTip = (c: HeroClass) => `${c.ability}.\n${abilityLines(c).map(l => `• ${l}`).join('\n')}`;
 function classCard(c: HeroClass) {
   const on = run.day.cls.id === c.id;
   return `<button class="clscard ${on ? 'on' : ''}" style="--cc:${c.color}" data-act="cls:${c.id}" data-tip="${h(abilityTip(c))}">
@@ -692,7 +701,7 @@ const ABILITY_TIP: Record<string, string> = {
   track: 'Hits leave you Tracked. From room 20.',
   venom: 'Battle start: Poison 3 on you.', scorch: 'Battle start: Burn 4 on you.', zap: 'Shock 2 on you every 3rd turn.',
   rally: 'Battle start: allies +25% damage.', frenzy: '+10% ATK each turn.', cleanse: 'Clears its conditions every 4th turn.',
-  harden: '+2 DEF and RES every 4th turn.', summon: 'Calls a minion every 5th turn (max 3).', spikes: 'Your hits on it cost you 20%.',
+  harden: '+3 DEF every 4th turn.', summon: 'Calls a minion every 5th turn (max 3).', spikes: 'Your hits on it cost you 20%.',
 };
 /** A boss's tricks: [purple name, how and when it works]. The title shows only the names; the full workings come before room 4. */
 function bossTraits(boss: { name: string; abil: string[] }): [string, string][] {
@@ -768,7 +777,7 @@ function elemOfMod(m: Mod): string | undefined {
   if (st && st.k === 'st') return STATUS_INFO[st.s].color;
   const sp = spellOf(m.id); if (sp) return ({ fireball: '#e8602a', frost: '#3a9ad8', bolt: '#c9a420', drain: '#c83a5a', heal: '#3aa05a' } as Record<string, string>)[sp] ?? '#7d52d6';
   const k = Object.keys(m.stats ?? {})[0];
-  return k ? ({ atk: '#c84a52', def: '#3f6fcf', res: '#3f6fcf', maxHp: '#3aa05a', mag: '#7d52d6', maxMp: '#7d52d6', spd: '#43a0a0', crit: '#c09a30', evade: '#43a0a0', rest: '#3aa05a' } as Record<string, string>)[k] : undefined;
+  return k ? ({ atk: '#c84a52', def: '#3f6fcf', maxHp: '#3aa05a', mag: '#7d52d6', maxMp: '#7d52d6', spd: '#43a0a0', crit: '#c09a30', evade: '#43a0a0', rest: '#3aa05a' } as Record<string, string>)[k] : undefined;
 }
 function tile(m: Mod, i: number) {
   const own = owned(m), ok = afford(m);
@@ -783,7 +792,7 @@ const kindOf = (m: Mod) => (isItem(m) ? 'item' : spellOf(m.id) ? 'spell' : 'skil
 /** Everything about one item/skill/spell, plainly, for its tooltip. */
 function modTip(m: Mod, opts: { kit?: boolean } = {}): string {
   const k = kindOf(m), e = MOD_ELEM[m.id];
-  const lines = [`${m.name} (${k}${e ? `, ${ELEM_NAME[e]}` : ''})`, m.desc];
+  const lines = [`${m.name} (${k}${e ? `, ${ELEM_NAME[e]}` : ''})`, ...m.desc.split('\n').map(l => `• ${l}`)];
   if (!opts.kit && run.day.price[m.id] !== undefined && !owned(m)) lines.push(`Costs ${price(m)} ${isItem(m) ? 'gold' : 'xp'}.`);
   if (owned(m) && !opts.kit) lines.push('You own this.');
   const mine = ownedMods().filter(o => o.id !== m.id).map(o => [o, synergy(m, o)] as const).filter(([, w]) => w);
@@ -865,7 +874,7 @@ function htmlNpc() {
     const have = !!m && (run.owned.items.includes(m.id) || run.owned.skills.includes(m.id));
     const used = run.used.includes(o.key) || have, ok = run.gold >= o.gold && run.xp >= o.xp;
     const syn = m && ownedMods().some(x => synergy(m, x));
-    return `<div class="offer ${used ? 'used' : ok ? '' : 'poor'}" data-tip="${h(m ? modTip(m) : `${o.name}\n${o.desc}\nCosts ${cost(o)}.`)}"${m ? ` data-mod="${m.id}"` : ''}>${img(offerIcon(o))}
+    return `<div class="offer ${used ? 'used' : ok ? '' : 'poor'}" data-tip="${h(m ? modTip(m) : `${o.name}\n${bullets(o.desc)}\nCosts ${cost(o)}.`)}"${m ? ` data-mod="${m.id}"` : ''}>${img(offerIcon(o))}
       <div><b>${h(o.name)}</b>${m ? elemTag(m) : ''}${o.markup ? ' <span class="tag up" data-tip="Cornered market: +50%.">+50%</span>' : ''}${syn ? ' <i class="spk">✦ combos</i>' : ''}<div class="small">${paintText(o.desc)}</div></div>
       <button class="${used ? '' : 'buy'}" data-act="npc:${o.key}" ${used || !ok ? 'disabled' : ''}>${have ? 'Owned' : used ? 'Done' : o.gain ? `${o.gold || o.xp ? cost(o) + ' → ' : ''}+${o.gain.gold ? o.gain.gold + ' gold' : o.gain.xp + ' xp'}` : cost(o)}</button></div>`;
   }).join('');
@@ -968,7 +977,7 @@ function setupArena(foes: Foe[], ev: Ev) {
   <div class="a-top"><span class="a-tag">${h(tag)}</span>${duel ? '' : `<span class="a-kills">kills <b id="a-k">${shownKills}</b></span>`}</div>
   <div class="stage" id="a-stage" data-bact="pause"><div class="pausemark">❚❚ Paused</div>
     <div class="torch l"></div><div class="torch r"></div>
-    <div class="side h"><div class="unit" id="u-1"><img class="spr" src="${heroImg()}" alt=""><i class="shadow"></i></div><div class="allies" id="a-al"></div></div>
+    <div class="side h"><div class="unit" id="u-1"><img class="spr" src="${heroImg()}" alt=""><i class="shadow"></i></div><div class="allies" id="a-al"></div><div class="pets" id="a-pets">${petsOf(view.run).map(([id, src, nm]) => `<div class="pet" id="pet-${h(id.replace(':', '-'))}" data-tip="${h(nm)} (pet)"><img class="spr" src="${src}" alt=""></div>`).join('')}</div></div>
     <div class="side f n${foes.length}">${foes.map((fo, i) => `<div class="unit foe${boss ? ' big' : ''}${fo.elite ? ' elite' : ''}" id="u${i}">
       <div class="nm"><span>${h(fo.name)}</span><div class="bar"><i></i></div><div class="badges" id="bd${i}"></div></div><img class="spr${fo.kind.startsWith('hero:') ? ' champ' : ''}" src="${foeSprite(fo)}" alt=""><i class="shadow"></i></div>`).join('')}</div>
     <div class="banner" id="a-ban"></div>
@@ -1012,6 +1021,16 @@ addEventListener('resize', () => { if (mode === 'battle') fitArena(true); });
 let curAlly: number | undefined;
 const heroUnit = () => (curAlly !== undefined && byId('al' + curAlly)) || byId('u-1');
 const unitOf = (i: number) => (i === -1 ? heroUnit() : byId('u' + i));
+/** Pets stand beside you in the arena. They act on their own and can't be targeted. [id, sprite, name] */
+function petsOf(r: Run): [string, string, string][] {
+  const out: [string, string, string][] = [...r.owned.items, ...r.owned.skills].filter(id => PETS.has(id)).map(id => { const m = modById(id); return [id, isItem(m) ? itemSprite(id) : skillSprite(id), m.name]; });
+  if (r.day.cls.fx?.some(f => f.say)) out.unshift([`cls:${r.day.cls.id}`, r.day.cls.id === 'druid' ? itemSprite('wolf') : itemSprite('fireflask'), r.day.cls.id === 'druid' ? 'Wolf' : 'Flask']);
+  return out;
+}
+/** The pet acting in this event hops. */
+function drawPets(pet?: string) {
+  document.querySelectorAll<HTMLElement>('#a-pets .pet').forEach(p => p.classList.toggle('act', !!pet && p.id === `pet-${pet.replace(':', '-')}`));
+}
 /** Your skeletons stand in front of you (Necromancer): one unit each, with an HP bar; crumbled ones fade out. */
 function drawAllies(al?: string) {
   const box = byId('a-al'); if (!box) return;
@@ -1044,6 +1063,7 @@ function drawBattle(ev: Ev, f: Frame, log: string[]) {
   stage.classList.toggle('intro', !!f.intro);
   const hero = byId('u-1')!;
   drawAllies(ev.al);
+  drawPets(ev.pet);
   curAlly = ev.ally !== undefined && ev.al ? ev.ally : undefined;
   const hu = heroUnit()!, allyOn = hu !== hero;
   hero.className = ['unit', f.cast && !allyOn ? 'cast' : '', f.refl ? 'refl' : '', f.flash?.includes(-1) && !allyOn ? 'hit' : '', f.heroDead ? 'dead' : '', f.aim === -1 && f.lunge !== undefined && !allyOn ? 'aimed' : ''].join(' ');
@@ -1082,8 +1102,8 @@ function drawBattle(ev: Ev, f: Frame, log: string[]) {
 const elCol = (el?: string) => (el && el in STATUS_INFO ? STATUS_INFO[el as Status].color : el === 'react' ? '#ff9ad4' : el === 'gold' ? '#ffd84a' : el === 'buff' ? '#3ee8c8' : el === 'debuff' ? '#ff9a5a' : undefined);
 /** One-line condition text for badges and boxes; the almanac keeps the full rules. */
 const STATUS_SHORT: Partial<Record<Status, string>> = {
-  burn: 'Damage each turn, then halves.', chill: '-1 SPD per stack. 5: Frozen.', shock: 'Next hit +15% per stack.', poison: 'Damage each turn. Never fades.',
-  bleed: 'Damage when it attacks, then -1.', wet: 'Reacts with Burn, Chill, Shock. Repels Oil.', oil: 'Reacts with Burn. Repels Wet.',
+  burn: '2x stacks as damage each turn, then halves.', chill: '-1 SPD per stack. 5: Frozen.', shock: 'Next hit +15% per stack.', poison: '1x stacks as damage each turn. Never fades.',
+  bleed: 'Damage when it attacks, then -1.', wet: 'Soaked. Repels Oil.', oil: '+1 Evade per stack vs it. Halves each turn. Repels Wet.',
   mark: '+10% damage taken per stack.', confuse: 'Next attack hits another foe.', tracked: "Can't evade. +20% damage taken.",
 };
 const HERO_BADGE: Record<string, [string, string, string]> = {
@@ -1116,14 +1136,14 @@ function kitHtml(r: Run) {
   const skills = r.owned.skills.filter(id => !spellOf(id)), spells = r.owned.skills.filter(id => spellOf(id));
   // the class ability first, then every NPC boon (levels show in the LV badge instead)
   const c = r.day.cls;
-  const ability = `<span class="kit-i cl" data-tip="${h(`${c.ability} (${c.name} ability)\n${c.desc}`)}">${img(classSprite(c.id, c.color), 'px')}</span>`;
-  const boons = (r.owned.boons ?? []).filter(id => !/^lv\d+$/.test(id)).map(id => { const m = modById(id); return `<span class="kit-i bn" data-tip="${h(`${m.name} (from a stranger)\n${m.desc}`)}">${img(shapeSprite(boonIcon(m), id), 'px')}</span>`; }).join('');
+  const ability = `<span class="kit-i cl" data-tip="${h(`${c.ability} (${c.name} ability)\n${bullets(c.desc)}`)}">${img(classSprite(c.id, c.color), 'px')}</span>`;
+  const boons = (r.owned.boons ?? []).filter(id => !/^lv\d+$/.test(id)).map(id => { const m = modById(id); return `<span class="kit-i bn" data-tip="${h(`${m.name} (from a stranger)\n${bullets(m.desc)}`)}">${img(shapeSprite(boonIcon(m), id), 'px')}</span>`; }).join('');
   const any = r.owned.items.length + r.owned.skills.length;
   return `<div class="kit">${ability}${boons}${any ? list(r.owned.items, 'it') + list(skills, 'sk') + list(spells, 'sp') : boons ? '' : '<span class="mute small">empty-handed</span>'}</div>`;
 }
 function badgeHtml(fs: string) {
   return fs.split(' ').filter(Boolean).map(t => {
-    if (t === 'frozen') return '<b class="bdg" style="--bc:#8ae0ff" data-tip="Frozen: skips its next turn; your next hit deals +50%.">🧊</b>';
+    if (t === 'frozen') return '<b class="bdg" style="--bc:#8ae0ff" data-tip="Frozen: skips its next turn; your next hit deals crit damage.">🧊</b>';
     const w = /^(atk|def|mag|res|spd)-(\d+)$/.exec(t);
     if (w) return `<b class="bdg" style="--bc:#ff9a5a" data-tip="${h(`${w[1].toUpperCase()} lowered by ${w[2]} this battle.`)}">▼${w[1].toUpperCase()}${w[2]}</b>`;
     if (t === 'blind') return '<b class="bdg" style="--bc:#c6addf" data-tip="Blinded by steam: its next attack misses.">💨</b>';
@@ -1786,9 +1806,9 @@ function almanacHtml(page = almPage) {
   const row = (name: string, body: string, pre = '', ac = '') => `<div class="alm-row" id="alm-${almSlug(name)}"${ac ? ` style="--ac:${ac}"` : ''}><b>${pre}${h(name)}</b><span>${paintText(body)}</span></div>`;
   const chip = (k: string) => { const s = STATUS_INFO[k as Status]; return s ? `<i class="chip" style="--c:${s.color}">${s.icon} ${s.name}</i>` : ''; };
   const conds = (Object.keys(STATUS_INFO) as Status[]).map(k => { const s = STATUS_INFO[k]; return row(s.name, s.desc, `<i>${s.icon}</i> `, s.color); }).join('')
-    + row('Frozen', 'Skips its next turn. The next hit deals +50% and breaks the ice.', '<i style="color:#8ae0ff">✱</i> ', '#8ae0ff')
+    + row('Frozen', 'Skips its next turn. The next hit deals crit damage (2x, or 4x if it crits too) and breaks the ice. Crit counters don\'t move.', '<i style="color:#8ae0ff">✱</i> ', '#8ae0ff')
     + row('Blind', 'Its next attack misses.', '<i style="color:#4ab0ff">◌</i> ', '#4ab0ff')
-    + row('Guarded', 'After a Freeze, Steam or Confusion it can\'t be frozen, blinded or confused for 2 turns (bosses 3).', '<i>⛨</i> ', '#aab7cc');
+    + row('Guarded', 'After a Freeze, Blind or Confusion it can\'t get another for 2 turns (bosses 3). Whatever would set one off (5 Chill, Wet with Chill or Burn, Poison with Shock) waits on it instead of being used up.', '<i>⛨</i> ', '#aab7cc');
   const reacts = `<div class="rx-grid">${REACTIONS.map(r => {
     const col = REACT_COLOR[r[0]] ?? '#feae34';
     const ins = r[3] ? `${chip(r[3])}<em>+</em>${chip(r[4])}` : `<i class="chip" style="--c:#d8f4ff">⚔ Hit</i><em>on</em><i class="chip" style="--c:#8ae0ff">✱ Frozen</i>`;
@@ -1798,15 +1818,15 @@ function almanacHtml(page = almPage) {
   const keyRows = keys.map(m => row(`${m.name}${ITEMS.includes(m) ? '' : ' (skill)'}`, m.desc, '', ELEM_COLOR[MOD_ELEM[m.id] ?? ''] ?? elemOfMod(m))).join('');
   const terms: [string, string][] = [
     ['HP', 'Health. It does not refill between rooms: only Rest, healing and the Heal reward bring it back.'],
-    ['MP', 'Mana for spells, and your guard against magic: each point of magic damage drains 2 MP before it reaches your HP. Refills after each room.'],
+    ['MP', 'Mana for spells, and your guard against magic: each point of magic damage drains 1 MP before it reaches your HP. Refills after each room.'],
     ['Gold', `Buys items, NPC offers and upgrades. Each unspent gold adds ${SCORE.gold} to your score at the end (100 gold is worth about one kill).`],
     ['XP', 'Buys skills, spells and levels. Unspent XP is worth nothing at the end, so spend it.'],
     ['ATK / DEF', 'Weapon damage, and physical damage you shrug off per hit.'],
-    ['MAG', 'Spell power. Foes have RES, which shrugs off that much of each spell.'],
+    ['MAG', 'Spell power. Magic damage ignores armour: only physical hits lose DEF.'],
     ['SPD', 'Turn order. Battles run in rounds and you act once a round. Each foe is compared with you alone: every full 10 SPD it has over you gives it one more action a round (8 vs 28: three), and every full 10 you have over it makes it wait a round longer. Within 10 you go one for one, the faster side first. Chill takes 1 SPD per stack; armour costs SPD (see Armour).'],
-    ['Crit', 'A counter, not a chance: Crit +1 crits every 6th hit, +2 every 5th, up to +5 every 2nd. Past +5 it flips: +6 crits twice in a row, then misses one. Crit damage is 2x.'],
+    ['Crit', 'A counter, not a chance: Crit +1 crits every 6th hit, +2 every 5th, up to +5 every 2nd. Past +5 it flips: +6 crits twice in a row, then misses one. Crit damage is 2x. Hits on Frozen foes also deal crit damage.'],
     ['Crit damage', 'Crits deal 2x. "+50% crit damage" makes it 2.5x.'],
-    ['Evade', 'The same counter for blows aimed at you: +1 evades every 6th blow, +5 every 2nd. Magic can\'t be evaded.'],
+    ['Evade', 'The same counter for blows aimed at you: +1 evades every 6th blow, +5 every 2nd. Oil on the attacker adds +1 per stack. Magic can\'t be evaded.'],
     ['Rest', 'HP healed after each room.'],
     ['Spell rotation', 'Each turn: cast the next spell in your list if you have the MP, then attack with your weapon. The list loops forever. The first pass through it costs half MP, so more spells means more cheap casts. With too little MP you just attack.'],
     ['Splash', 'A share of each weapon hit lands on every other foe.'],
@@ -1814,12 +1834,13 @@ function almanacHtml(page = almPage) {
     ['Execute', 'Foes below this share of their HP die at once.'],
     ['Reflect', 'A share of damage taken goes back to the attacker (max 6% of its HP per blow).'],
     ['Lifesteal', 'Heal a share of the weapon damage you deal.'],
-    ['Pets', 'Items and skills that act on their own each turn.'],
-    ['Barrier', 'Soaks damage before HP until the battle ends. A fully soaked blow doesn\'t count as being hurt.'],
+    ['Pets', 'Items and skills marked (pet). They act on their own each turn and stand beside you in the arena, where foes can\'t target them.'],
+    ['Barrier', 'Soaks damage before HP until the battle ends. A fully soaked blow is a Block.'],
+    ['Block', 'A foe\'s blow that never reaches your HP: a ward stops it, your barrier soaks all of it, or (against magic) your MP does. "On block" effects fire then, "On defence" ones don\'t. An evade is not a block: the blow misses. A blow that gets through for even 1 HP is not a block. Edge conditions still land on blocked blows.'],
+    ['Triggers', 'Each effect line opens with when it happens. Battle start: before anyone acts (stat boosts last 5 turns). Each turn: at the start of your action. On attack: your weapon hit lands. On crit: a weapon crit. On cast: after a spell from your rotation. On kill: a foe falls. On defence: a blow takes HP from you. On block: a blow is blocked (see Block). On evade: you dodge. On reaction: any reaction fires. On Burn, On Chill...: your weapon hit lands on a foe with that condition. Every Nth: counts that trigger. "(pet)": a pet does it, and Pack Whistle or Beast Bond doubles it. Effects with no keyword always apply.'],
     ['Enemy edges', 'Each kind of foe has one edge: harder hits, a thicker hide, more speed, or a condition on hit (only an evade stops it).'],
     ['Armour', 'Gear with DEF costs SPD: -1 under 10 DEF, -2 at 10+. Slow down enough and fast foes strike twice.'],
     ['Battered', 'Each hit from a fast foe wears 10% off your DEF until your next turn.'],
-    ['Battle start', 'Happens before anyone acts. Its stat boosts last 5 turns.'],
     ['Potion / Revive', 'A potion heals 50% below 30% HP. A revive brings you back at 50%. Each is used up.'],
     ['Level', 'Bought with xp outside a fight. Raises every stat.'],
     ['Score', `${SCORE.kill.toLocaleString()} per foe (bosses x4), ${SCORE.room.toLocaleString()} per room, ${SCORE.boss.toLocaleString()} per boss room, ${SCORE.gold} per unspent gold, minus ${SCORE.hurt} per HP lost.`],
