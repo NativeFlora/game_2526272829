@@ -40,30 +40,30 @@ export type Flag = 'powerStrike' | 'secondWind' | 'firstStrike' | 'lastStand' | 
 /** Statuses on foes. They react with each other (see REACTIONS) and with keystone specs. */
 export type Status = 'burn' | 'chill' | 'shock' | 'poison' | 'bleed' | 'wet' | 'oil' | 'mark' | 'confuse' | 'tracked';
 export const STATUS_INFO: Record<Status, { name: string; icon: string; color: string; desc: string }> = {
-  burn: { name: 'Burn', icon: '🔥', color: '#ff8a3c', desc: 'Each turn: takes 2x its stacks as damage, then the stacks halve.' },
-  chill: { name: 'Chill', icon: '❄', color: '#8ae0ff', desc: '-1 SPD per stack. At 5 stacks: those 5 become Frozen. While Guarded, Chill waits instead of being used up.' },
-  shock: { name: 'Shock', icon: '⚡', color: '#ffe14a', desc: 'The next hit it takes deals +15% per stack.' },
-  poison: { name: 'Poison', icon: '☠', color: '#8ae05a', desc: 'Each turn: takes 1x its stacks as damage. Never fades.' },
-  bleed: { name: 'Bleed', icon: '🩸', color: '#ff5a7a', desc: 'On its attack: takes 2x its stacks as damage, then loses one stack.' },
-  wet: { name: 'Wet', icon: '💧', color: '#4ab0ff', desc: 'Soaked. Oil and Wet repel: whichever came first washes the other away.' },
-  oil: { name: 'Oil', icon: '🛢', color: '#c0a060', desc: 'Slippery: +1 Evade per stack (max 5). Reciprocal: whenever Oil is applied, by you or a foe, you get it too, so it slicks both sides. Halves each turn, like Burn. Fuel for Explosion. Oil and Wet repel: whichever came first washes the other away.' },
-  mark: { name: 'Mark', icon: '◎', color: '#ff5ad0', desc: 'Takes +10% damage from everything per stack (max 10).' },
-  confuse: { name: 'Confusion', icon: '💫', color: '#d176d0', desc: 'From Seizure (Poison + Shock) or Madness. Its next attack hits another foe (or itself) for half damage instead of you. Then it is Guarded.' },
-  tracked: { name: 'Tracked', icon: '🎯', color: '#ff706d', desc: "Can't evade your blows, takes +20% from hits, and its Bleed never fades." },
+  burn: { name: 'Burn', icon: '🔥', color: '#ff8a3c', desc: 'Each turn: 2x stacks as damage, then halves.' },
+  chill: { name: 'Chill', icon: '❄', color: '#8ae0ff', desc: '-1 SPD per stack. 5 stacks become Frozen (they wait while Guarded).' },
+  shock: { name: 'Shock', icon: '⚡', color: '#ffe14a', desc: 'Its next hit taken: +15% damage per stack.' },
+  poison: { name: 'Poison', icon: '☠', color: '#8ae05a', desc: 'Each turn: 1x stacks as damage. Never fades.' },
+  bleed: { name: 'Bleed', icon: '🩸', color: '#ff5a7a', desc: 'When it attacks: 2x stacks as damage, then -1.' },
+  wet: { name: 'Wet', icon: '💧', color: '#4ab0ff', desc: 'Repels Oil: the older one washes the newer away.' },
+  oil: { name: 'Oil', icon: '🛢', color: '#c0a060', desc: '+1 Evade per stack (max +5). Whenever anyone applies Oil, you get it too. Halves each turn. Repels Wet.' },
+  mark: { name: 'Mark', icon: '◎', color: '#ff5ad0', desc: '+10% damage taken per stack (max 10).' },
+  confuse: { name: 'Confusion', icon: '💫', color: '#d176d0', desc: 'Its next attack hits another foe (or itself) for half damage. Then Guarded.' },
+  tracked: { name: 'Tracked', icon: '🎯', color: '#ff706d', desc: "Can't evade. +20% damage from hits. Its Bleed never fades." },
 };
 /** Reactions: one stack of the trigger sets off ALL of the fuel. [name, inputs, text, trigger, fuel] */
 export const REACTIONS = [
-  ['Explosion', 'Burn + Oil', 'Burn ignites the Oil: 5x the Oil as damage, half to every other foe.', 'burn', 'oil'],
-  ['Conduct', 'Wet + Shock', 'Wet arcs the Shock: 4x the Shock as damage to it and every wet foe.', 'wet', 'shock'],
-  ['Steam', 'Wet + Burn', 'Wet boils off the Burn: 2x the Burn as damage, and its next attack misses.', 'wet', 'burn'],
-  ['Thaw', 'Burn + Chill', 'Burn melts the Chill: 3x the Chill as damage.', 'burn', 'chill'],
-  ['Freeze', 'Chill + Wet', 'Chill freezes the Wet: it skips its next turn.', 'chill', 'wet'],
-  ['Toxic smoke', 'Burn + Poison', 'Burn turns the Poison to smoke: every other foe gets half of it.', 'burn', 'poison'],
-  ['Seizure', 'Poison + Shock', 'Poison seizes up the Shock: Confusion 1. On you, you lose a turn.', 'poison', 'shock'],
-  ['Hunt', 'Mark + Bleed', 'Mark follows the blood: the foe becomes Tracked.', 'mark', 'bleed'],
-  ['Hemorrhage', 'Poison + Bleed', 'Poison thins the blood: all the Bleed lands at once, doubled.', 'poison', 'bleed'],
-  ['Superconduct', 'Shock + Chill', 'Shock shatters the Chill: 2x the Chill as damage to every foe.', 'shock', 'chill'],
-  ['Shatter', 'Hit on Frozen', 'The hit deals crit damage (a crit too: 4x) and breaks the ice.', '', ''],
+  ['Explosion', 'Burn + Oil', '5x Oil as damage, half to other foes.', 'burn', 'oil'],
+  ['Conduct', 'Wet + Shock', '4x Shock as damage to every wet foe.', 'wet', 'shock'],
+  ['Steam', 'Wet + Burn', '2x Burn as damage. Its next attack misses.', 'wet', 'burn'],
+  ['Thaw', 'Burn + Chill', '3x Chill as damage.', 'burn', 'chill'],
+  ['Freeze', 'Chill + Wet', 'Frozen: skips its next turn.', 'chill', 'wet'],
+  ['Toxic smoke', 'Burn + Poison', 'Other foes get half its Poison.', 'burn', 'poison'],
+  ['Seizure', 'Poison + Shock', 'Confusion 1. On you: lose a turn.', 'poison', 'shock'],
+  ['Hunt', 'Mark + Bleed', 'Tracked.', 'mark', 'bleed'],
+  ['Hemorrhage', 'Poison + Bleed', 'All Bleed lands at once, doubled.', 'poison', 'bleed'],
+  ['Superconduct', 'Shock + Chill', '2x Chill as damage to all foes.', 'shock', 'chill'],
+  ['Shatter', 'Hit on Frozen', 'Crit damage (4x if it crits). Breaks the ice.', '', ''],
 ] as const;
 /** Each reaction's own colour. */
 export const REACT_COLOR: Record<string, string> = {

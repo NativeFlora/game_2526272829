@@ -372,7 +372,7 @@ const has = (f: Foe, a: Ability) => f.abil.includes(a);
 export const SMITE_MP = 3;
 
 const STATUSES: Status[] = ['burn', 'chill', 'shock', 'poison', 'bleed', 'wet', 'oil', 'mark', 'confuse', 'tracked'];
-const CAP: Record<Status, number> = { burn: 40, chill: 9, shock: 10, poison: 30, bleed: 30, wet: 9, oil: 5, mark: 10, confuse: 5, tracked: 1 };
+const CAP: Record<Status, number> = { burn: 40, chill: 9, shock: 10, poison: 30, bleed: 30, wet: 9, oil: 40, mark: 10, confuse: 5, tracked: 1 };
 type FoeSt = Record<Status, number> & { frozen: number; blind: number; guard: number };
 
 /** opts (vs duels and their probes only): fight these foes instead of the room's, for at most maxRounds rounds. */
@@ -928,7 +928,7 @@ function battle(run: Run, record: boolean, opts: FightOpts) {
     const f = foes[ti];
     run.attacks++;
     if (has(f, 'swift') && !S[ti].tracked && ++swiftCount[ti] % 6 === 0) { ev('miss', `${cap(the(f))} evades your blow.`, -1, ti); return; }
-    if (S[ti].oil > 0 && !S[ti].tracked && procs(S[ti].oil, ++oilCount[ti])) { ev('miss', `Your blow slips off the oiled ${f.name}.`, -1, ti, 0, false, 'oil'); return; } // Oil: +1 Evade per stack for the foe
+    if (S[ti].oil > 0 && !S[ti].tracked && procs(Math.min(5, S[ti].oil), ++oilCount[ti])) { ev('miss', `Your blow slips off the oiled ${f.name}.`, -1, ti, 0, false, 'oil'); return; } // Oil: +1 Evade per stack for the foe, max +5
     hits++;
     if (sp('wild')) { // Wild Magic: weapon blows mend the foe instead
       const h = Math.min(f.maxHp - f.hp, Math.max(1, Math.round(s.atk + frenzy - f.def)));
@@ -1152,7 +1152,7 @@ function battle(run: Run, record: boolean, opts: FightOpts) {
       allyNow = -1;
       return;
     }
-    if (!ethereal && !H.tracked && procs(s.evade + H.oil, ++blows)) { ev('miss', `You ${H.oil ? 'slip past' : 'evade'} ${the(f)}.`, i, -1); trig('evade', i); return; }
+    if (!ethereal && !H.tracked && procs(s.evade + Math.min(5, H.oil), ++blows)) { ev('miss', `You ${H.oil ? 'slip past' : 'evade'} ${the(f)}.`, i, -1); trig('evade', i); return; }
     let atk = ethereal ? f.mag : f.atk;
     if (has(f, 'enrage') && f.hp < f.maxHp * 0.5) atk *= 1.5;
     const d = hurt(f, i, atk, ethereal || has(f, 'arcane'), has(f, 'enrage') && f.hp < f.maxHp * 0.5 ? 'furiously hits' : 'hits');
@@ -1224,7 +1224,7 @@ function battle(run: Run, record: boolean, opts: FightOpts) {
       afterHit(); return Math.max(0, got);
     }
     if (mode === 'phys') {
-      if (!H.tracked && procs(s.evade + H.oil, ++blows)) { ev('miss', `You evade ${the(o)}.`, 0, -1); trig('evade', 0); return 0; }
+      if (!H.tracked && procs(s.evade + Math.min(5, H.oil), ++blows)) { ev('miss', `You evade ${the(o)}.`, 0, -1); trig('evade', 0); return 0; }
       if (ward > 0) { ward--; ev('block', `Your ward blocks ${the(o)}'s blow.`, 0, -1); trig('block', 0); return 0; }
     }
     const before = hp;

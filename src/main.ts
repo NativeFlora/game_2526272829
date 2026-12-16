@@ -1106,7 +1106,7 @@ const elCol = (el?: string) => (el && el in STATUS_INFO ? STATUS_INFO[el as Stat
 /** One-line condition text for badges and boxes; the almanac keeps the full rules. */
 const STATUS_SHORT: Partial<Record<Status, string>> = {
   burn: '2x stacks as damage each turn, then halves.', chill: '-1 SPD per stack. 5: Frozen.', shock: 'Next hit +15% per stack.', poison: '1x stacks as damage each turn. Never fades.',
-  bleed: 'Damage when it attacks, then -1.', wet: 'Soaked. Repels Oil.', oil: '+1 Evade per stack (max 5). You get it too. Halves each turn. Repels Wet.',
+  bleed: 'Damage when it attacks, then -1.', wet: 'Soaked. Repels Oil.', oil: '+1 Evade per stack (max +5). You get it too. Halves each turn.',
   mark: '+10% damage taken per stack.', confuse: 'Next attack hits another foe.', tracked: "Can't evade. +20% damage taken.",
 };
 const HERO_BADGE: Record<string, [string, string, string]> = {
@@ -1114,7 +1114,7 @@ const HERO_BADGE: Record<string, [string, string, string]> = {
   atk: ['⚔', '#ff8a5a', 'ATK changed this room.'], def: ['⛨', '#c8c8b0', 'DEF changed this room.'], mag: ['✦', '#c8a0ff', 'MAG changed this room.'],
   spd: ['»', '#6ee87a', 'SPD changed this room.'],
   hbleed: ['🩸', '#ff5a7a', 'Bleeding: lose this much HP each turn, then one less.'], hmark: ['◎', '#ff5ad0', 'Marked: you take +10% damage per stack.'],
-  hburn: ['🔥', '#ff8a3c', 'Burning: lose this much HP each turn, then it halves.'], hchill: ['❄', '#8ae0ff', 'Chilled: -1 SPD per stack, one fades each turn.'], hoil: ['🛢', '#c0a060', 'Oiled: +1 Evade per stack, halves each turn.'],
+  hburn: ['🔥', '#ff8a3c', 'Burning: lose this much HP each turn, then it halves.'], hchill: ['❄', '#8ae0ff', 'Chilled: -1 SPD per stack, one fades each turn.'], hoil: ['🛢', '#c0a060', 'Oiled: +1 Evade per stack (max +5), halves each turn.'],
   hshock: ['ϟ', '#fee761', 'Shocked: lose 2 HP per stack each turn, then one less.'],
   htracked: ['🎯', '#ff706d', "Tracked: you can't evade, you take +20% damage, and your Bleed won't fade."],
   stand: ['✚', '#ffd84a', 'Last Stand ready: survive one killing blow.'], wind: ['❦', '#6ee87a', 'Second Wind ready: heal 50% once below 25%.'],
@@ -1809,9 +1809,9 @@ function almanacHtml(page = almPage) {
   const row = (name: string, body: string, pre = '', ac = '') => `<div class="alm-row" id="alm-${almSlug(name)}"${ac ? ` style="--ac:${ac}"` : ''}><b>${pre}${h(name)}</b><span>${paintText(body)}</span></div>`;
   const chip = (k: string) => { const s = STATUS_INFO[k as Status]; return s ? `<i class="chip" style="--c:${s.color}">${s.icon} ${s.name}</i>` : ''; };
   const conds = (Object.keys(STATUS_INFO) as Status[]).map(k => { const s = STATUS_INFO[k]; return row(s.name, s.desc, `<i>${s.icon}</i> `, s.color); }).join('')
-    + row('Frozen', 'Skips its next turn. The next hit deals crit damage (2x, or 4x if it crits too) and breaks the ice. Crit counters don\'t move.', '<i style="color:#8ae0ff">✱</i> ', '#8ae0ff')
+    + row('Frozen', 'Skips its next turn. Next hit deals crit damage (4x if it crits) and breaks the ice. Crit counter doesn\'t move.', '<i style="color:#8ae0ff">✱</i> ', '#8ae0ff')
     + row('Blind', 'Its next attack misses.', '<i style="color:#4ab0ff">◌</i> ', '#4ab0ff')
-    + row('Guarded', 'After a Freeze, Blind or Confusion it can\'t get another for 2 turns (bosses 3). Whatever would set one off (5 Chill, Wet with Chill or Burn, Poison with Shock) waits on it instead of being used up.', '<i>⛨</i> ', '#aab7cc');
+    + row('Guarded', 'After Frozen, Blind or Confusion: immune to them for 2 turns (bosses 3). Stacks that would set one off wait instead of being used.', '<i>⛨</i> ', '#aab7cc');
   const reacts = `<div class="rx-grid">${REACTIONS.map(r => {
     const col = REACT_COLOR[r[0]] ?? '#feae34';
     const ins = r[3] ? `${chip(r[3])}<em>+</em>${chip(r[4])}` : `<i class="chip" style="--c:#d8f4ff">⚔ Hit</i><em>on</em><i class="chip" style="--c:#8ae0ff">✱ Frozen</i>`;
@@ -1820,42 +1820,42 @@ function almanacHtml(page = almPage) {
   const keys = [...ITEMS, ...SKILLS].filter(m => m.spec?.length).sort((a, b) => a.name.localeCompare(b.name));
   const keyRows = keys.map(m => row(`${m.name}${ITEMS.includes(m) ? '' : ' (skill)'}`, m.desc, '', ELEM_COLOR[MOD_ELEM[m.id] ?? ''] ?? elemOfMod(m))).join('');
   const terms: [string, string][] = [
-    ['HP', 'Health. It does not refill between rooms: only Rest, healing and the Heal reward bring it back.'],
-    ['MP', 'Mana for spells, and your guard against magic: each point of magic damage drains 1 MP before it reaches your HP. Refills after each room.'],
-    ['Gold', `Buys items, NPC offers and upgrades. Each unspent gold adds ${SCORE.gold} to your score at the end (100 gold is worth about one kill).`],
-    ['XP', 'Buys skills, spells and levels. Unspent XP is worth nothing at the end, so spend it.'],
-    ['ATK / DEF', 'Weapon damage, and physical damage you shrug off per hit.'],
-    ['MAG', 'Spell power. Magic damage ignores armour: only physical hits lose DEF.'],
-    ['SPD', 'Turn order. Battles run in rounds and you act once a round. Each foe is compared with you alone: every full 10 SPD it has over you gives it one more action a round (8 vs 28: three), and every full 10 you have over it makes it wait a round longer. Within 10 you go one for one, the faster side first. Chill takes 1 SPD per stack; armour costs SPD (see Armour).'],
-    ['Crit', 'A counter, not a chance: Crit +1 crits every 6th hit, +2 every 5th, up to +5 every 2nd. Past +5 it flips: +6 crits twice in a row, then misses one. Crit damage is 2x. Hits on Frozen foes also deal crit damage.'],
-    ['Crit damage', 'Crits deal 2x. "+50% crit damage" makes it 2.5x.'],
-    ['Evade', 'The same counter for blows aimed at you: +1 evades every 6th blow, +5 every 2nd. Magic can\'t be evaded. Oil adds +1 per stack, to you and to oiled foes against your weapon hits.'],
+    ['HP', 'Health. Carries between rooms. Rest, healing and Heal rewards restore it.'],
+    ['MP', 'Pays for spells. Magic damage drains 1 MP per point before HP. Refills each room.'],
+    ['Gold', `Buys items, offers and upgrades. Unspent: ${SCORE.gold} score each.`],
+    ['XP', 'Buys skills, spells and levels. Worth nothing unspent.'],
+    ['ATK / DEF', 'Weapon damage / physical damage ignored per hit.'],
+    ['MAG', 'Spell power. Magic ignores DEF.'],
+    ['SPD', 'Each full 10 SPD over a foe: one extra action per round. Each full 10 under: it gets the extra. Faster acts first.'],
+    ['Crit', 'A counter, not a chance: +1 crits every 6th hit, +5 every 2nd. Above +5, extra crits.'],
+    ['Crit damage', '2x. "+50% crit damage" makes it 2.5x.'],
+    ['Evade', 'Counter for blows at you, like Crit. Magic can\'t be evaded. Oil: +1 per stack (max +5), for you and oiled foes.'],
     ['Rest', 'HP healed after each room.'],
-    ['Spell rotation', 'Each turn: cast the next spell in your list if you have the MP, then attack with your weapon. The list loops forever. The first pass through it costs half MP, so more spells means more cheap casts. With too little MP you just attack.'],
-    ['Splash', 'A share of each weapon hit lands on every other foe.'],
-    ['Overkill', 'A weapon hit or spell that kills carries its leftover damage on to the next foe.'],
-    ['Execute', 'Foes below this share of their HP die at once.'],
-    ['Reflect', 'A share of damage taken goes back to the attacker (max 6% of its HP per blow).'],
-    ['Lifesteal', 'Heal a share of the weapon damage you deal.'],
-    ['Pets', 'Items and skills marked (pet). They act on their own each turn and stand beside you in the arena, where foes can\'t target them.'],
-    ['Barrier', 'Soaks damage before HP until the battle ends. A fully soaked blow is a Block.'],
-    ['Block', 'A foe\'s blow that never reaches your HP: a ward stops it, your barrier soaks all of it, or (against magic) your MP does. "On block" effects fire then, "On defence" ones don\'t. An evade is not a block: the blow misses. A blow that gets through for even 1 HP is not a block. Edge conditions still land on blocked blows.'],
-    ['Triggers', 'Each effect line opens with when it happens. Battle start: before anyone acts (stat boosts last 5 turns). Each turn: at the start of your action. On attack: your weapon hit lands. On crit: a weapon crit. On cast: after a spell from your rotation. On kill: a foe falls. On defence: a blow takes HP from you. On block: a blow is blocked (see Block). On evade: you dodge. On reaction: any reaction fires. On Burn, On Chill...: your weapon hit lands on a foe with that condition. Every Nth: counts that trigger. "(pet)": a pet does it, and Pack Whistle or Beast Bond doubles it. Effects with no keyword always apply.'],
-    ['Enemy edges', 'Each kind of foe has one edge: harder hits, a thicker hide, more speed, or a condition on hit (only an evade stops it).'],
-    ['Armour', 'Gear with DEF costs SPD: -1 under 10 DEF, -2 at 10+. Slow down enough and fast foes strike twice.'],
-    ['Battered', 'Each hit from a fast foe wears 10% off your DEF until your next turn.'],
-    ['Potion / Revive', 'A potion heals 50% below 30% HP. A revive brings you back at 50%. Each is used up.'],
-    ['Level', 'Bought with xp outside a fight. Raises every stat.'],
-    ['Score', `${SCORE.kill.toLocaleString()} per foe (bosses x4), ${SCORE.room.toLocaleString()} per room, ${SCORE.boss.toLocaleString()} per boss room, ${SCORE.gold} per unspent gold, minus ${SCORE.hurt} per HP lost.`],
+    ['Spell rotation', 'Each turn: cast your next spell (if MP allows), then attack. Loops. First pass costs half MP.'],
+    ['Splash', 'A share of each weapon hit lands on other foes.'],
+    ['Overkill', 'Leftover damage from a kill carries to the next foe.'],
+    ['Execute', 'Foes below this share of HP die instantly.'],
+    ['Reflect', 'Returns a share of damage taken (max 6% of attacker HP per blow).'],
+    ['Lifesteal', 'Heal a share of weapon damage dealt.'],
+    ['Pets', 'Marked (pet). Act on their own, stand beside you, can\'t be targeted.'],
+    ['Barrier', 'Soaks damage before HP. Lasts the battle.'],
+    ['Block', 'A blow fully stopped by a ward, barrier or MP. Triggers "On block", not "On defence". Edge conditions still land.'],
+    ['Triggers', 'Battle start: before anyone acts (buffs last 5 turns). Each turn: start of your action. On attack: your weapon hit lands. On defence: a blow takes HP. On block / evade / crit / cast / kill / reaction: as named. On Burn, Chill...: hitting a foe with it. Every Nth: counts that trigger. (pet): done by a pet. No keyword: always on.'],
+    ['Enemy edges', 'Each foe type has one: harder hits, thicker hide, more speed, or a condition on hit.'],
+    ['Armour', 'DEF gear costs SPD: -1, or -2 at 10+ DEF.'],
+    ['Battered', 'Each hit from a fast foe: -10% DEF until your turn.'],
+    ['Potion / Revive', 'Potion: heal 50% below 30% HP. Revive: return at 50%. Single use.'],
+    ['Level', 'Bought with XP between fights. Raises every stat.'],
+    ['Score', `${SCORE.kill.toLocaleString()} per kill (bosses 4x), ${SCORE.room.toLocaleString()} per room, ${SCORE.boss.toLocaleString()} per boss room, ${SCORE.gold} per unspent gold, -${SCORE.hurt} per HP lost.`],
   ];
   const foes = Object.entries(ABILITY_TIP).filter(([, v]) => v).map(([k, v]) => row(ABILITY_DESC[k as keyof typeof ABILITY_DESC] ?? k, v)).join('');
   const PAGES: [string, string, string, string][] = [
-    ['cond', 'Conditions', 'What you put on foes. Stacks add up.', conds],
-    ['react', 'Reactions', 'One stack of the first condition sets off all of the second. Each needs two different sources.', reacts],
-    ['combo', 'Combos', '"✦ combos" marks a pick that works with something you carry:', [
-      row('Reaction pair', 'One piece of gear applies a condition, another applies its partner.', '', '#feae34'),
-      row('Keystone fuel', 'Gear that applies a condition a keystone makes stronger.', '', '#d176d0'),
-      row('Reaction booster', 'Gear that powers up reactions, with gear that starts them.', '', '#ff706d'),
+    ['cond', 'Conditions', 'Stacks add up.', conds],
+    ['react', 'Reactions', 'One stack of the first sets off all of the second. Needs two sources.', reacts],
+    ['combo', 'Combos', '"✦ combos" marks a pick that works with your gear.', [
+      row('Reaction pair', 'Gear applying both halves of a reaction.', '', '#feae34'),
+      row('Keystone fuel', 'Gear applying a condition your keystone boosts.', '', '#d176d0'),
+      row('Reaction booster', 'Reaction boosts plus gear that starts reactions.', '', '#ff706d'),
       row('Pets', 'Pets with Pack Whistle or Beast Bond.', '', '#e07ab0'),
       row('Spells', 'Spells with Spellweave, Prism, Ouroboros or Hemomancer Ring.', '', '#9b6cff'),
     ].join('') + `<h4>Keystones</h4>` + keyRows],
