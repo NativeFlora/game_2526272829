@@ -2,7 +2,7 @@ import { REACT_COLOR, BOSS_HEX, CLASSES, Stats, SKILLS, spellMp, ABILITY_DESC, D
 import {
   day as makeDay, newRun, buy, sell, fight, rotationOf, npcBuy, npcOf, withClass, choose, lootFor, lootOwned, finalScore, replay, heroStats, hpOf, mpOf, roomFoes, modById, levelUp, levelOf, nextLevelCost, canLevel, MAX_LEVEL, costOf, resume, Save,
   canRise, rise, stageOf, lifeStart, dailyCut,
-  Run, Ev, Foe, Choice, Build, PvpResult,
+  Run, Ev, Foe, Choice, Build, PvpResult, FOE_SPELLS, foeSpellFor, FoeSpell,
 } from './sim';
 import { utcDate } from './rng';
 import { badName, cleanName } from './names';
@@ -695,7 +695,7 @@ const HERO_COND_TIP: Record<string, string> = {
 };
 const ABILITY_TIP: Record<string, string> = {
   oiler: 'Each turn: Oil 2 on its strongest ally (or itself).', swift: 'Evades every 6th hit.', poison: 'Hits Poison you.', drain: 'Heals half its damage.',
-  regen: 'Heals 4% HP a turn.', enrage: '+50% damage below half HP.', bolt: 'Magic bolt every 3rd turn.',
+  regen: 'Heals 4% HP a turn.', enrage: '+50% damage below half HP.', bolt: 'Casts a spell every 3rd turn.',
   heal: 'Heals an ally every 3rd turn.', breath: 'Fire breath every 4th turn.', ethereal: 'Magic attacks. No evading.', arcane: 'Its blows are magic: your MP absorbs them.',
   armored: 'Very high DEF.',
   track: 'Hits leave you Tracked. From room 20.',
@@ -704,9 +704,12 @@ const ABILITY_TIP: Record<string, string> = {
   harden: '+3 DEF every 4th turn.', summon: 'Calls a minion every 5th turn (max 3).', spikes: 'Your hits on it cost you 20%.',
 };
 /** A boss's tricks: [purple name, how and when it works]. The title shows only the names; the full workings come before room 4. */
+/** A caster's spell, in words: its name, and how it works. */
+const spellWords = (sp: FoeSpell): [string, string] => { const x = FOE_SPELLS[sp]; return [`casts ${x.name}`, `Every 3rd turn: ${x.x}x MAG magic damage${x.leaves ? `, ${x.leaves[0] === 'oil' ? 'Oil' : HERO_COND_TIP[x.leaves[0]] ? x.leaves[0][0].toUpperCase() + x.leaves[0].slice(1) : x.leaves[0]} ${x.leaves[1]} on you` : ''}${x.heal ? `, heals ${Math.round(x.heal * 100)}% of it` : ''}.`]; };
 function bossTraits(boss: { name: string; abil: string[] }): [string, string][] {
+  const sp = foeSpellFor(run.day.date, DAILY_ROOMS, 0);
   const hex = (BOSS_HEX[boss.name] ?? []).map(([k, n]): [string, string] => [`${k === 'mark' ? 'marks' : k === 'bleed' ? 'makes you bleed' : k === 'burn' ? 'burns' : k === 'chill' ? 'chills' : 'poisons'} (${n})`, `Its hits leave you ${k === 'mark' ? 'Marked' : k} ${n}. ${HERO_COND_TIP[k as keyof typeof HERO_COND_TIP]}`]);
-  return [...boss.abil.map((a): [string, string] => [ABILITY_DESC[a as keyof typeof ABILITY_DESC], ABILITY_TIP[a]]), ...hex];
+  return [...boss.abil.map((a): [string, string] => (a === 'bolt' ? spellWords(sp) : [ABILITY_DESC[a as keyof typeof ABILITY_DESC], ABILITY_TIP[a]])), ...hex];
 }
 const cap1 = (t: string) => t[0].toUpperCase() + t.slice(1);
 const andList = (a: string[]) => (a.length < 2 ? a.join('') : `${a.slice(0, -1).join(', ')} and ${a[a.length - 1]}`);
@@ -944,7 +947,7 @@ function htmlBossReward(loot: Mod, p: { gold: number; xp: number }, maxHp: numbe
   <section class="card"><h2>Your stats</h2>${myStats()}<div class="chips"><span class="chip cls-chip" data-tip="${h(abilityTip(run.day.cls))}">${h(run.day.cls.ability)}</span>${extras(heroStats(run.day, run.owned).stats, run)}</div>${rotationHtml()}</section>`;
 }
 function foeList(nf: ReturnType<typeof roomFoes>) {
-  return `<ul class="foes">${nf.map(f => `<li data-tip="${h(`${f.hp} HP, ${f.atk} ATK, ${f.def} DEF${f.mag ? `, ${f.mag} MAG` : ''}, ${f.spd} SPD. ` + (f.abil.map(a => ABILITY_TIP[a]).join(' ') || (f.elite ? '' : 'No special abilities.')) + (f.elite ? ` Elite: hits leave you ${eliteWord(f.elite)}.` : ''))}"><span class="fi">${img(monsterSprite(f.kind), 'px sm char')}<b>${h(f.name)}</b></span><span>${f.hp} hp · ${f.atk} atk · ${f.def} def${f.mag ? ` · ${f.mag} mag` : ''} · ${f.spd} spd${f.abil.length ? ` · ${f.abil.map(a => ABILITY_DESC[a]).join(', ')}` : ''}${f.elite ? ` · <span class="kw" style="--kc:${STATUS_INFO[f.elite[0]].color}">elite: ${eliteWord(f.elite)}</span>` : ''}</span></li>`).join('')}</ul>`;
+  return `<ul class="foes">${nf.map(f => `<li data-tip="${h(`${f.hp} HP, ${f.atk} ATK, ${f.def} DEF${f.mag ? `, ${f.mag} MAG` : ''}, ${f.spd} SPD. ` + (f.abil.map(a => (a === 'bolt' && f.spell ? spellWords(f.spell)[1] : ABILITY_TIP[a])).join(' ') || (f.elite ? '' : 'No special abilities.')) + (f.elite ? ` Elite: hits leave you ${eliteWord(f.elite)}.` : ''))}"><span class="fi">${img(monsterSprite(f.kind), 'px sm char')}<b>${h(f.name)}</b></span><span>${f.hp} hp · ${f.atk} atk · ${f.def} def${f.mag ? ` · ${f.mag} mag` : ''} · ${f.spd} spd${f.abil.length ? ` · ${f.abil.map(a => (a === 'bolt' && f.spell ? spellWords(f.spell)[0] : ABILITY_DESC[a])).join(', ')}` : ''}${f.elite ? ` · <span class="kw" style="--kc:${STATUS_INFO[f.elite[0]].color}">elite: ${eliteWord(f.elite)}</span>` : ''}</span></li>`).join('')}</ul>`;
 }
 function pick(c: Choice) {
   choose(run, c); sfx(c === 'purse' ? 'gold' : c === 'heal' ? 'heal' : 'buy');
@@ -1103,7 +1106,7 @@ const elCol = (el?: string) => (el && el in STATUS_INFO ? STATUS_INFO[el as Stat
 /** One-line condition text for badges and boxes; the almanac keeps the full rules. */
 const STATUS_SHORT: Partial<Record<Status, string>> = {
   burn: '2x stacks as damage each turn, then halves.', chill: '-1 SPD per stack. 5: Frozen.', shock: 'Next hit +15% per stack.', poison: '1x stacks as damage each turn. Never fades.',
-  bleed: 'Damage when it attacks, then -1.', wet: 'Soaked. Repels Oil.', oil: '+1 Evade per stack vs your hits (max 5). Halves each turn. Repels Wet.',
+  bleed: 'Damage when it attacks, then -1.', wet: 'Soaked. Repels Oil.', oil: '+1 Evade per stack (max 5). You get it too. Halves each turn. Repels Wet.',
   mark: '+10% damage taken per stack.', confuse: 'Next attack hits another foe.', tracked: "Can't evade. +20% damage taken.",
 };
 const HERO_BADGE: Record<string, [string, string, string]> = {
@@ -1111,7 +1114,7 @@ const HERO_BADGE: Record<string, [string, string, string]> = {
   atk: ['⚔', '#ff8a5a', 'ATK changed this room.'], def: ['⛨', '#c8c8b0', 'DEF changed this room.'], mag: ['✦', '#c8a0ff', 'MAG changed this room.'],
   spd: ['»', '#6ee87a', 'SPD changed this room.'],
   hbleed: ['🩸', '#ff5a7a', 'Bleeding: lose this much HP each turn, then one less.'], hmark: ['◎', '#ff5ad0', 'Marked: you take +10% damage per stack.'],
-  hburn: ['🔥', '#ff8a3c', 'Burning: lose this much HP each turn, then it halves.'], hchill: ['❄', '#8ae0ff', 'Chilled: -1 SPD per stack, one fades each turn.'],
+  hburn: ['🔥', '#ff8a3c', 'Burning: lose this much HP each turn, then it halves.'], hchill: ['❄', '#8ae0ff', 'Chilled: -1 SPD per stack, one fades each turn.'], hoil: ['🛢', '#c0a060', 'Oiled: +1 Evade per stack, halves each turn.'],
   hshock: ['ϟ', '#fee761', 'Shocked: lose 2 HP per stack each turn, then one less.'],
   htracked: ['🎯', '#ff706d', "Tracked: you can't evade, you take +20% damage, and your Bleed won't fade."],
   stand: ['✚', '#ffd84a', 'Last Stand ready: survive one killing blow.'], wind: ['❦', '#6ee87a', 'Second Wind ready: heal 50% once below 25%.'],
@@ -1826,7 +1829,7 @@ function almanacHtml(page = almPage) {
     ['SPD', 'Turn order. Battles run in rounds and you act once a round. Each foe is compared with you alone: every full 10 SPD it has over you gives it one more action a round (8 vs 28: three), and every full 10 you have over it makes it wait a round longer. Within 10 you go one for one, the faster side first. Chill takes 1 SPD per stack; armour costs SPD (see Armour).'],
     ['Crit', 'A counter, not a chance: Crit +1 crits every 6th hit, +2 every 5th, up to +5 every 2nd. Past +5 it flips: +6 crits twice in a row, then misses one. Crit damage is 2x. Hits on Frozen foes also deal crit damage.'],
     ['Crit damage', 'Crits deal 2x. "+50% crit damage" makes it 2.5x.'],
-    ['Evade', 'The same counter for blows aimed at you: +1 evades every 6th blow, +5 every 2nd. Magic can\'t be evaded. Oiled foes evade your weapon hits the same way: +1 per stack of Oil.'],
+    ['Evade', 'The same counter for blows aimed at you: +1 evades every 6th blow, +5 every 2nd. Magic can\'t be evaded. Oil adds +1 per stack, to you and to oiled foes against your weapon hits.'],
     ['Rest', 'HP healed after each room.'],
     ['Spell rotation', 'Each turn: cast the next spell in your list if you have the MP, then attack with your weapon. The list loops forever. The first pass through it costs half MP, so more spells means more cheap casts. With too little MP you just attack.'],
     ['Splash', 'A share of each weapon hit lands on every other foe.'],

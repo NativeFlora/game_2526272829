@@ -46,7 +46,7 @@ export const STATUS_INFO: Record<Status, { name: string; icon: string; color: st
   poison: { name: 'Poison', icon: '☠', color: '#8ae05a', desc: 'Each turn: takes 1x its stacks as damage. Never fades.' },
   bleed: { name: 'Bleed', icon: '🩸', color: '#ff5a7a', desc: 'On its attack: takes 2x its stacks as damage, then loses one stack.' },
   wet: { name: 'Wet', icon: '💧', color: '#4ab0ff', desc: 'Soaked. Oil and Wet repel: whichever came first washes the other away.' },
-  oil: { name: 'Oil', icon: '🛢', color: '#c0a060', desc: 'Slippery: it gets +1 Evade per stack against your weapon hits (max 5). Halves each turn, like Burn. Fuel for Explosion. Oil and Wet repel: whichever came first washes the other away.' },
+  oil: { name: 'Oil', icon: '🛢', color: '#c0a060', desc: 'Slippery: +1 Evade per stack (max 5). Reciprocal: whenever Oil is applied, by you or a foe, you get it too, so it slicks both sides. Halves each turn, like Burn. Fuel for Explosion. Oil and Wet repel: whichever came first washes the other away.' },
   mark: { name: 'Mark', icon: '◎', color: '#ff5ad0', desc: 'Takes +10% damage from everything per stack (max 10).' },
   confuse: { name: 'Confusion', icon: '💫', color: '#d176d0', desc: 'From Seizure (Poison + Shock) or Madness. Its next attack hits another foe (or itself) for half damage instead of you. Then it is Guarded.' },
   tracked: { name: 'Tracked', icon: '🎯', color: '#ff706d', desc: "Can't evade your blows, takes +20% from hits, and its Bleed never fades." },
@@ -171,8 +171,8 @@ CLASSES.push(
     { fx: [on('start', ca.spell('raise')), nth('hit', T.necroEvery, ca.spell('raise'))] }),
   cl('bard', 'Bard', 'Battle Hymn', 'Battle start: +5 ATK, +5 MAG\nEach turn: +1 SPD\nEvery 3rd turn: 1x MAG barrier', '#c87a4a', { spd: 1, maxMp: 7 },
     { fx: [on('start', ca.buff('atk', 5), ca.buff('mag', 5)), on('turn', ca.buff('spd', 1)), nth('turn', 3, ca.bar('mag', 1))] }),
-  cl('alchemist', 'Alchemist', 'Volatile Mix', 'Battle start: Oil 4 to all\nEach turn (pet): 0.8x MAG to weakest\n2x reaction damage', '#9a7a3a', { mag: 8, maxHp: 2, spd: -1, maxMp: 16 },
-    { fx: [on('start', ca.st('oil', 4, 'all')), { on: 'turn', do: [ca.dmg('mag', 0.8, 'lowest', true)], say: 'Your flask splashes' }], spec: ['alchemy'] }),
+  cl('alchemist', 'Alchemist', 'Volatile Mix', 'Battle start: Oil 3 to all\nEach turn (pet): 0.8x MAG to weakest\n2x reaction damage', '#9a7a3a', { mag: 8, maxHp: 2, spd: -1, maxMp: 16 },
+    { fx: [on('start', ca.st('oil', 3, 'all')), { on: 'turn', do: [ca.dmg('mag', 0.8, 'lowest', true)], say: 'Your flask splashes' }], spec: ['alchemy'] }),
   cl('shaman', 'Shaman', 'Storm Totem', 'On attack: +0.2x MAG, heal 0.15x MAG\nEach turn: Shock 1 to all\nYour Shock is 2x as strong', '#4a8a9a', { maxMp: 9, mag: 3, maxHp: 28, def: 0, atk: -3 },
     { fx: [on('hit', ca.dmg('mag', T.shamanHit, 'target', true), ca.heal('mag', T.shamanHeal)), on('turn', ca.st('shock', 1, 'all'))] }),
   cl('samurai', 'Samurai', 'Iaijutsu', 'Always act first', '#b04a3a', { atk: 4, crit: 2, def: 1, mag: -2, maxHp: 10 }, { flags: ['firstStrike'] }),
@@ -405,7 +405,7 @@ export type HeroCond = 'bleed' | 'mark' | 'burn' | 'chill' | 'poison' | 'tracked
 export const HARD_FROM = 20;
 export const ABILITY_DESC: Record<Ability, string> = {
   oiler: 'oils its allies', swift: 'evades every 6th blow', poison: 'poisons', drain: 'drains life', regen: 'regenerates', enrage: 'enrages',
-  bolt: 'casts bolts', heal: 'heals allies', breath: 'breathes fire', ethereal: 'magic attacks', arcane: 'casts its blows', armored: 'armored', track: 'tracks you',
+  bolt: 'casts spells', heal: 'heals allies', breath: 'breathes fire', ethereal: 'magic attacks', arcane: 'casts its blows', armored: 'armored', track: 'tracks you',
   venom: 'opens with poison', scorch: 'opens with fire', zap: 'shocks you', rally: 'rallies allies', frenzy: 'grows stronger', cleanse: 'cleanses itself',
   harden: 'hardens', summon: 'summons minions', spikes: 'spiked',
 };

@@ -112,6 +112,8 @@ export interface Foe {
   edge?: Edge;
   /** Speedy: hits batter your armour. */
   fast?: boolean;
+  /** The spell it casts every 3rd turn (foes that cast), rolled from the day's seed. */
+  spell?: FoeSpell;
 }
 
 const BOSS_THREAT = 1250;
@@ -121,6 +123,23 @@ export const INF_GROWTH = 1.24;
 let probe = 1;
 export const setProbe = (k: number) => { probe = k; };
 
+/** Foe spells: what a caster throws every 3rd turn. [name, x MAG, what it leaves on you, verb] */
+export type FoeSpell = 'bolt' | 'fireball' | 'frostbolt' | 'venom' | 'thunder' | 'hex' | 'leech' | 'grease';
+export const FOE_SPELLS: Record<FoeSpell, { name: string; x: number; leaves?: [HeroCond | 'oil', number]; heal?: number; verb: string }> = {
+  bolt: { name: 'Magic Bolt', x: 1.6, verb: 'blasts' },
+  fireball: { name: 'Fireball', x: 1.1, leaves: ['burn', 3], verb: 'hurls a fireball at' },
+  frostbolt: { name: 'Frostbolt', x: 1.2, leaves: ['chill', 3], verb: 'hurls a frostbolt at' },
+  venom: { name: 'Venom Spit', x: 1, leaves: ['poison', 3], verb: 'spits venom at' },
+  thunder: { name: 'Thunder', x: 1.2, leaves: ['shock', 2], verb: 'calls thunder on' },
+  hex: { name: 'Hex', x: 1.2, leaves: ['mark', 1], verb: 'hexes' },
+  leech: { name: 'Life Leech', x: 1.3, heal: 0.6, verb: 'leeches' },
+  grease: { name: 'Grease', x: 1, leaves: ['oil', 3], verb: 'greases' },
+};
+/** A caster's spell: fixed by the day, room and slot, so every player meets the same one. */
+export const foeSpellFor = (date: string, n: number, i: number): FoeSpell => {
+  const k = Object.keys(FOE_SPELLS) as FoeSpell[];
+  return k[Math.floor(mulberry32(seedOf(`${date}:room:${n}:spell:${i}`))() * k.length)];
+};
 export function roomFoes(d: Day, n: number): Foe[] {
   const r = mulberry32(seedOf(`${d.date}:room:${n}`));
   // rooms 1-5 use the calibrated multipliers. Infinite rooms start from rooms 4 and 5 and then compound (see INF_GROWTH below)
@@ -196,6 +215,7 @@ export function roomFoes(d: Day, n: number): Foe[] {
       if (n >= HARD_FROM && r() < Math.min(0.8, 0.25 + 0.03 * (n - HARD_FROM))) f.abil = [...f.abil, 'track'];
     });
   }
+  foes.forEach((f, i) => { if (f.abil.includes('bolt')) f.spell = foeSpellFor(d.date, n, i); });
   if (probe !== 1) foes.forEach(f => { f.hp = f.maxHp = Math.max(1, Math.round(f.hp * probe)); f.atk = Math.round(f.atk * probe); f.mag = Math.round(f.mag * probe); });
   return foes;
 }
@@ -490,7 +510,9 @@ function battle(run: Run, record: boolean, opts: FightOpts) {
     }
   };
   /** Conditions foes put on you (poison is tracked above for history). */
-  const H = { bleed: 0, mark: 0, burn: 0, chill: 0, tracked: 0, shock: 0 };
+  const H = { bleed: 0, mark: 0, burn: 0, chill: 0, tracked: 0, shock: 0, oil: 0 };
+  /** Oil is reciprocal: whoever applies it, you get slicked too (+1 Evade per stack, max 5, halves each turn). */
+  const oilYou = (n: number) => { if (n > 0) H.oil = Math.min(CAP.oil, H.oil + n); };
   let haloN = 0;
   const hex = (k: HeroCond, n: number, f: Foe | string) => {
     if (k === 'burn' && spec.has('fallen')) { const b = addBarrier(`halo${haloN++}`, n); ev('shield', `Your broken halo turns Burn ${n} into ${b} barrier.`, -1, -1, b, true); return; }
@@ -741,6 +763,7 @@ function battle(run: Run, record: boolean, opts: FightOpts) {
           const n = a.n + Math.round((a.mag ?? 0) * s.mag);
           if (n <= 0) break;
           ts.forEach(i => apply(i, a.s, n));
+          if (a.s === 'oil' && ts.length) oilYou(n);
           if (ts.length) ev('status', isPet ? '' : `${who}: ${STATUS_LABEL[a.s]} ${n}${ts.length > 1 ? ' to all' : ` on ${the(foes[ts[0]])}`}.`, -1, ts.length > 1 ? -2 : ts[0], n, false, a.s);
           break;
         }
@@ -847,7 +870,7 @@ function battle(run: Run, record: boolean, opts: FightOpts) {
   const base0 = { atk: s.atk, def: s.def, mag: s.mag, spd: s.spd };
   heroBadges = () => [
     barrier > 0 && `barrier${Math.round(barrier)}`, poison > 0 && `poison${poison}`,
-    H.bleed > 0 && `hbleed${H.bleed}`, H.mark > 0 && `hmark${H.mark}`, H.burn > 0 && `hburn${H.burn}`, H.chill > 0 && `hchill${H.chill}`, H.shock > 0 && `hshock${H.shock}`, H.tracked > 0 && 'htracked',
+    H.bleed > 0 && `hbleed${H.bleed}`, H.mark > 0 && `hmark${H.mark}`, H.burn > 0 && `hburn${H.burn}`, H.chill > 0 && `hchill${H.chill}`, H.shock > 0 && `hshock${H.shock}`, H.oil > 0 && `hoil${H.oil}`, H.tracked > 0 && 'htracked',
     ...(['atk', 'def', 'mag', 'spd'] as const).map(k => { const d = s[k] - base0[k] + (k === 'atk' ? frenzy : 0); return d > 0 ? `${k}+${d}` : d < 0 ? `${k}${d}` : ''; }),
     stand && 'stand', wind && 'wind',
   ].filter(Boolean).join(' ');
@@ -939,7 +962,7 @@ function battle(run: Run, record: boolean, opts: FightOpts) {
     }
     if (s.lifesteal > 0) heroHeal(dmg * s.lifesteal, 'Lifesteal heals you.');
     if (cls === 'paladin' && foes[ti].hp > 0 && mp >= smiteCost) { mp -= smiteCost; const d = harm(ti, s.mag, 'magic'); ev('cast', `Smite hits ${the(foes[ti])} for ${d}.`, -1, ti, d, true); } // Smite: MP for MAG on every hit
-    if (cls === 'jester' && foes[ti].hp > 0) { const k = (['wet', 'oil', 'shock'] as Status[])[(n - 1) % 3]; apply(ti, k, 2); } // Mayhem: one trick per room
+    if (cls === 'jester' && foes[ti].hp > 0) { const k = (['wet', 'oil', 'shock'] as Status[])[(n - 1) % 3]; apply(ti, k, 2); if (k === 'oil') oilYou(2); } // Mayhem: one trick per room
     trig('hit', ti, dmg);
     if (crit) trig('crit', ti, dmg);
     reap(); flushSiphon();
@@ -1099,8 +1122,8 @@ function battle(run: Run, record: boolean, opts: FightOpts) {
     if (has(f, 'oiler')) { // oils its strongest ally (or itself) so your blows slip
       let j = -1; foes.forEach((o, k) => { if (o.hp > 0 && k !== i && (j < 0 || o.hp > foes[j].hp)) j = k; }); if (j < 0) j = i;
       if (!pend.has(j)) pend.set(j, { ...S[j] });
-      S[j].oil = Math.min(CAP.oil, S[j].oil + 2); flush();
-      ev('status', `${cap(the(f))} slicks ${j === i ? 'itself' : the(foes[j])} with oil.`, i, j, 2, false, 'oil');
+      S[j].oil = Math.min(CAP.oil, S[j].oil + 2); flush(); oilYou(2);
+      ev('status', `${cap(the(f))} slicks ${j === i ? 'itself' : the(foes[j])} with oil, and you with it.`, i, j, 2, false, 'oil');
     }
     if (has(f, 'harden') && t % 4 === 0) { f.def += 3; ev('status', `${cap(the(f))} hardens: +3 DEF.`, i, i, 3, false, 'buff'); }
     if (has(f, 'cleanse') && t % 4 === 0 && (['burn', 'chill', 'shock', 'poison', 'bleed', 'wet', 'oil', 'mark'] as Status[]).some(k => R[k] > 0)) {
@@ -1109,7 +1132,14 @@ function battle(run: Run, record: boolean, opts: FightOpts) {
     }
     if (has(f, 'summon') && t % 5 === 0 && summoned < 3) { summon(f, i); return; }
     if (has(f, 'breath') && t % 4 === 0) { if (hurt(f, i, f.mag * 2.2, true, 'breathes fire on')) foeHex(f); sting(f); afterHit(); return; }
-    if (has(f, 'bolt') && t % 3 === 2) { const d = hurt(f, i, f.mag * 1.6, true, 'blasts'); if (d) foeHex(f); sting(f); if (d && has(f, 'drain')) f.hp = Math.min(f.maxHp, f.hp + Math.round(d * 0.5)); afterHit(); return; }
+    if (has(f, 'bolt') && t % 3 === 2) {
+      const sp = FOE_SPELLS[f.spell ?? 'bolt'];
+      const d = hurt(f, i, f.mag * sp.x, true, sp.verb);
+      if (sp.leaves && d > 0) { const [k, m] = sp.leaves; if (k === 'oil') { oilYou(m); if (!pend.has(i)) pend.set(i, { ...S[i] }); S[i].oil = Math.min(CAP.oil, S[i].oil + m); flush(); ev('status', `${cap(the(f))}'s ${sp.name} slicks you both with oil.`, i, -1, m, true, 'oil'); } else hex(k, m, `${cap(the(f))}'s ${sp.name}`); }
+      if (d) foeHex(f); sting(f);
+      if (d && (sp.heal || has(f, 'drain'))) f.hp = Math.min(f.maxHp, f.hp + Math.round(d * (sp.heal ?? 0.5)));
+      afterHit(); return;
+    }
     if (ward > 0) { ward--; ev('block', `Your ward blocks ${the(f)}'s blow.`, i, -1); trig('block', i); sting(f); return; }
     const ethereal = has(f, 'ethereal');
     // Foes go for the unarmoured first: while any ally stands, blows land on the weakest one
@@ -1122,7 +1152,7 @@ function battle(run: Run, record: boolean, opts: FightOpts) {
       allyNow = -1;
       return;
     }
-    if (!ethereal && !H.tracked && procs(s.evade, ++blows)) { ev('miss', `You evade ${the(f)}.`, i, -1); trig('evade', i); return; }
+    if (!ethereal && !H.tracked && procs(s.evade + H.oil, ++blows)) { ev('miss', `You ${H.oil ? 'slip past' : 'evade'} ${the(f)}.`, i, -1); trig('evade', i); return; }
     let atk = ethereal ? f.mag : f.atk;
     if (has(f, 'enrage') && f.hp < f.maxHp * 0.5) atk *= 1.5;
     const d = hurt(f, i, atk, ethereal || has(f, 'arcane'), has(f, 'enrage') && f.hp < f.maxHp * 0.5 ? 'furiously hits' : 'hits');
@@ -1151,6 +1181,7 @@ function battle(run: Run, record: boolean, opts: FightOpts) {
     if (H.shock > 0 && poison > 0) { H.shock = 0; poison--; ev('react', 'Seizure! Poison and Shock lock you up: you lose your turn.', -1, -1, 0, true, 'react'); return; }
     if (H.shock > 0) { const d = 2 * H.shock; lose(d); H.shock--; ev('hit', `The shock jolts you for ${d}.`, -1, -1, d, true); afterHit(); if (hp <= 0) return; }
     if (H.chill > 0) H.chill--;
+    if (H.oil > 0) H.oil = Math.floor(H.oil / 2); // Oil fades like Burn
     act();
   };
 
@@ -1193,7 +1224,7 @@ function battle(run: Run, record: boolean, opts: FightOpts) {
       afterHit(); return Math.max(0, got);
     }
     if (mode === 'phys') {
-      if (!H.tracked && procs(s.evade, ++blows)) { ev('miss', `You evade ${the(o)}.`, 0, -1); trig('evade', 0); return 0; }
+      if (!H.tracked && procs(s.evade + H.oil, ++blows)) { ev('miss', `You evade ${the(o)}.`, 0, -1); trig('evade', 0); return 0; }
       if (ward > 0) { ward--; ev('block', `Your ward blocks ${the(o)}'s blow.`, 0, -1); trig('block', 0); return 0; }
     }
     const before = hp;
