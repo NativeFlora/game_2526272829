@@ -9,9 +9,15 @@ const bar = (src: Src, x: number): Act => ({ k: 'bar', src, x });
 const mp = (n: number): Act => ({ k: 'mp', n });
 const buff = (stat: 'atk' | 'mag' | 'def' | 'spd', n: number): Act => ({ k: 'buff', stat, n });
 const gold = (n: number): Act => ({ k: 'gold', n });
-const weaken = (stat: 'atk' | 'def' | 'mag' | 'res' | 'spd', n: number, to: Who = 'target'): Act => ({ k: 'weaken', stat, n, to });
+const weaken = (stat: 'atk' | 'def' | 'mag' | 'spd', n: number, to: Who = 'target'): Act => ({ k: 'weaken', stat, n, to });
 const delay = (n: number, to: Who = 'target'): Act => ({ k: 'delay', n, to });
 const cure = (n: number): Act => ({ k: 'cure', n });
+/** A spell's magic hit: x times MAG. */
+const mhit = (x: number, to: Who = 'lowest', more: { per?: Status; pn?: number; drain?: number } = {}): Act => ({ k: 'dmg', src: 'mag', x, to, magic: true, ...more });
+const freeze = (to: Who = 'target'): Act => ({ k: 'freeze', to });
+const blind = (to: Who = 'target'): Act => ({ k: 'blind', to });
+const detonate = (s: Status, x: number, to: Who = 'target'): Act => ({ k: 'detonate', s, x, to });
+const pay = (x: number): Act => ({ k: 'pay', x });
 const on = (t: Trig, ...d: Act[]): Fx => ({ on: t, do: d });
 const nth = (t: Trig, n: number, ...d: Act[]): Fx => ({ on: t, n, do: d });
 const vs = (t: Trig, s: Status, ...d: Act[]): Fx => ({ on: t, if: s, do: d });
@@ -55,26 +61,26 @@ const pal = (k: keyof typeof P) => [...P[k]];
 
 // ---------- new spells ----------
 export const NEW_SPELLS: Record<string, SpellDef> = {
-  ember: { name: 'Ember', mp: 5, acts: [dmg('mag', 0.8, 'lowest', true), st('burn', 4, 'lowest')] },
-  frostbolt: { name: 'Frostbolt', mp: 6, acts: [dmg('mag', 1, 'lowest', true), st('chill', 2, 'lowest')] },
-  spark: { name: 'Spark', mp: 4, acts: [dmg('mag', 0.6, 'lowest', true), st('shock', 2, 'lowest')] },
-  toxin: { name: 'Toxin', mp: 5, acts: [st('poison', 4, 'highest')] },
-  waterjet: { name: 'Water Jet', mp: 4, acts: [dmg('mag', 0.6, 'lowest', true), st('wet', 2, 'lowest')] },
-  tidal: { name: 'Tidal Wave', mp: 10, acts: [dmg('mag', 0.8, 'all', true), st('wet', 2, 'all')] },
+  ember: { name: 'Ember', mp: 5, acts: [st('burn', 6, 'lowest')] },
+  frostbolt: { name: 'Frostbolt', mp: 6, acts: [mhit(1.5), st('chill', 3, 'lowest')] },
+  spark: { name: 'Spark', mp: 4, acts: [mhit(0.6), st('shock', 2, 'lowest')] },
+  toxin: { name: 'Toxin', mp: 5, acts: [st('poison', 5, 'highest')] },
+  waterjet: { name: 'Water Jet', mp: 4, acts: [mhit(0.6), st('wet', 2, 'lowest')] },
+  tidal: { name: 'Tidal Wave', mp: 10, acts: [st('wet', 2, 'all'), mhit(0.6, 'all', { per: 'wet', pn: 3 })] },
   rain: { name: 'Rain Dance', mp: 5, acts: [st('wet', 2, 'all')] },
-  chainl: { name: 'Chain Lightning', mp: 11, acts: [dmg('mag', 1, 'all', true), st('shock', 1, 'all')] },
-  blizzard: { name: 'Blizzard', mp: 14, acts: [dmg('mag', 1.2, 'all', true), st('chill', 2, 'all')] },
-  inferno: { name: 'Inferno', mp: 16, acts: [dmg('mag', 1, 'all', true), st('burn', 5, 'all')] },
-  plague: { name: 'Plague', mp: 12, acts: [st('poison', 3, 'all')] },
+  chainl: { name: 'Chain Lightning', mp: 11, acts: [mhit(0.8, 'all', { per: 'shock', pn: 4 })] },
+  blizzard: { name: 'Blizzard', mp: 14, acts: [st('chill', 4, 'all')] },
+  inferno: { name: 'Inferno', mp: 16, acts: [st('burn', 8, 'all')] },
+  plague: { name: 'Plague', mp: 12, acts: [st('poison', 4, 'all')] },
   hex: { name: 'Hex', mp: 5, acts: [st('mark', 3, 'highest')] },
-  bloodlet: { name: 'Hemorrhage', mp: 6, acts: [dmg('mag', 1, 'lowest', true), st('bleed', 4, 'lowest')] },
+  bloodlet: { name: 'Bloodletting', mp: 6, acts: [mhit(1), st('bleed', 4, 'lowest')] },
   slick: { name: 'Slick', mp: 4, acts: [st('oil', 3, 'all')] },
-  meteor: { name: 'Meteor', mp: 20, acts: [dmg('mag', 2.6, 'all', true), st('burn', 3, 'all')] },
-  mend: { name: 'Mend', mp: 5, acts: [heal('mag', 2)] },
+  meteor: { name: 'Meteor', mp: 20, acts: [mhit(4, 'highest'), mhit(1.2, 'others')] },
+  mend: { name: 'Mend', mp: 5, acts: [cure(3), heal('mag', 1)] },
   bubble: { name: 'Bubble', mp: 5, acts: [bar('mag', 2), st('wet', 1, 'all')] },
-  thunder: { name: 'Thunderclap', mp: 9, acts: [dmg('mag', 1.8, 'highest', true), st('shock', 3, 'highest')] },
-  manaleech: { name: 'Mana Leech', mp: 6, acts: [dmg('mag', 1, 'lowest', true), mp(3)] },
-  sunbeam: { name: 'Sunbeam', mp: 9, acts: [dmg('mag', 1.4, 'all', true), heal('mag', 0.5)] },
+  thunder: { name: 'Thunderclap', mp: 9, acts: [mhit(1, 'all'), delay(50, 'all')] },
+  manaleech: { name: 'Mana Surge', mp: 6, acts: [dmg('mp', 1, 'highest', true)] },
+  sunbeam: { name: 'Sunbeam', mp: 9, acts: [mhit(1.2, 'all'), blind('highest')] },
 };
 
 // ---------- 100 items ----------
@@ -110,7 +116,7 @@ export const NEW_ITEMS: Mod[] = [
   I('staticgloves', 'Static Gloves', 24, '+3 ATK. Hits Shock 1', 'storm', ['gauntlet', pal('storm')], { stats: { atk: 3 }, fx: [on('hit', st('shock', 1))] }),
   I('stormbottle', 'Storm in a Bottle', 27, 'Battle start: Shock 3 to all', 'storm', ['flask', pal('storm')], { fx: [on('start', st('shock', 3, 'all'))] }),
   I('sparkboots', 'Spark Boots', 39, '+6 SPD. Every 2nd turn: Shock 2 the weakest foe', 'storm', ['boots', pal('storm')], { stats: { spd: 6 }, fx: [nth('turn', 2, st('shock', 2, 'lowest'))] }),
-  I('owl', 'Pet Owl', 42, 'Each turn it screeches at the strongest foe: -2 RES and Shock 1', 'storm', ['owl', ['#c8a070', '#6a4a2a', '#fff3d0', '#ffe14a']], { fx: [pet('Your owl screeches', weaken('res', 2, 'highest'), st('shock', 1, 'highest'))] }),
+  I('owl', 'Pet Owl', 42, 'Each turn it screeches at the strongest foe: -2 MAG and Shock 1', 'storm', ['owl', ['#c8a070', '#6a4a2a', '#fff3d0', '#ffe14a']], { fx: [pet('Your owl screeches', weaken('mag', 2, 'highest'), st('shock', 1, 'highest'))] }),
   I('drum', 'Thunder Drum', 48, 'When a foe falls: Shock 4 to all', 'storm', ['drum', pal('storm')], { fx: [on('kill', st('shock', 4, 'all'))] }),
   I('rod', 'Lightning Rod', 54, '+8 DEF. When hurt: Shock 2 to all', 'storm', ['rod', pal('steel')], { stats: { def: 8 }, fx: [on('hurt', st('shock', 2, 'all'))] }),
   I('tesla', 'Tesla Coil', 66, 'When a hit uses up Shock, half of it jumps to the next foe', 'storm', ['coil', pal('storm')], { spec: ['chain'] }),
@@ -204,8 +210,8 @@ export const NEW_SKILLS: Mod[] = [
   K('hex', 'Hex', 9, 'Spell (5 MP): Mark 3 the strongest foe', 'hunt', 'target', { spell: 'hex' }),
   K('slick', 'Slick', 9, 'Spell (4 MP): Oil 3 to all', 'oil', 'barrel', { spell: 'slick' }),
   K('mend', 'Mend', 12, 'Spell (5 MP): heal 2x MAG', 'life', 'heartplus', { spell: 'mend' }),
-  K('manaleech', 'Mana Leech', 12, 'Spell (6 MP): 1x MAG to the weakest foe, regain 3 MP', 'mana', 'swirl', { spell: 'manaleech' }),
-  K('bloodlet', 'Hemorrhage', 15, 'Spell (6 MP): 1x MAG + Bleed 4 to the weakest foe', 'blood', 'fangs', { spell: 'bloodlet' }),
+  K('manaleech', 'Mana Surge', 12, 'Spell (6 MP): 1x MAG to the weakest foe, regain 3 MP', 'mana', 'swirl', { spell: 'manaleech' }),
+  K('bloodlet', 'Bloodletting', 15, 'Spell (6 MP): 1x MAG + Bleed 4 to the weakest foe', 'blood', 'fangs', { spell: 'bloodlet' }),
   K('bubble', 'Bubble', 15, 'Spell (5 MP): barrier 2x MAG, Wet 1 to all', 'water', 'bubble', { spell: 'bubble' }),
   K('thunder', 'Thunderclap', 21, 'Spell (9 MP): 1.8x MAG + Shock 3 to the strongest foe', 'storm', 'bolt', { spell: 'thunder' }),
   K('tidal', 'Tidal Wave', 24, 'Spell (10 MP): 0.8x MAG + Wet 2 to all', 'water', 'wave', { spell: 'tidal' }),
@@ -314,20 +320,20 @@ export const NEW_SKILLS: Mod[] = [
 ELEM_COLOR.mind = '#b04ac8';
 const every = (t: Trig, n: number, say: string, ...d: Act[]): Fx => ({ on: t, n, do: d, say });
 export const MORE_SPELLS: Record<string, SpellDef> = {
-  befuddle: { name: 'Befuddle', mp: 6, acts: [st('shock', 2, 'highest')] },
-  huntshot: { name: "Hunter's Shot", mp: 6, acts: [dmg('mag', 0.8, 'highest', true), st('mark', 2, 'highest')] },
-  napalm: { name: 'Napalm', mp: 8, acts: [st('oil', 3, 'all')] },
-  icelance: { name: 'Ice Lance', mp: 7, acts: [dmg('mag', 1.4, 'highest', true), st('chill', 2, 'highest')] },
-  acidrain: { name: 'Acid Rain', mp: 9, acts: [st('wet', 1, 'all'), st('poison', 2, 'all')] },
-  tempest: { name: 'Tempest', mp: 13, acts: [dmg('mag', 1, 'all', true), st('shock', 3, 'all')] },
-  bloodleech: { name: 'Blood Leech', mp: 7, acts: [dmg('mag', 1, 'lowest', true), heal('mag', 0.6)] },
-  madness: { name: 'Madness', mp: 14, acts: [st('shock', 2, 'all')] },
-  frostnova: { name: 'Frost Nova', mp: 10, acts: [dmg('mag', 0.8, 'all', true), st('chill', 3, 'all')] },
-  venombolt: { name: 'Venom Bolt', mp: 5, acts: [dmg('mag', 0.7, 'lowest', true), st('poison', 3, 'lowest')] },
+  befuddle: { name: 'Befuddle', mp: 6, acts: [weaken('atk', 3, 'highest'), weaken('mag', 3, 'highest')] },
+  huntshot: { name: "Hunter's Shot", mp: 6, acts: [mhit(1, 'highest'), st('tracked', 1, 'highest')] },
+  napalm: { name: 'Napalm', mp: 8, acts: [st('oil', 2, 'all'), st('burn', 1, 'all')] },
+  icelance: { name: 'Ice Lance', mp: 7, acts: [mhit(1, 'highest', { per: 'chill', pn: 4 })] },
+  acidrain: { name: 'Acid Rain', mp: 9, acts: [st('poison', 2, 'all'), weaken('def', 2, 'all')] },
+  tempest: { name: 'Tempest', mp: 13, acts: [st('shock', 3, 'all'), st('wet', 1, 'all')] },
+  bloodleech: { name: 'Blood Price', mp: 7, acts: [pay(0.1), mhit(3, 'highest')] },
+  madness: { name: 'Madness', mp: 10, acts: [st('confuse', 1, 'highest')] },
+  frostnova: { name: 'Flash Freeze', mp: 10, acts: [freeze('highest')] },
+  venombolt: { name: 'Venom Bolt', mp: 5, acts: [detonate('poison', 2, 'highest')] },
   staticfield: { name: 'Static Field', mp: 6, acts: [st('shock', 2, 'all')] },
   bloodrain: { name: 'Blood Rain', mp: 11, acts: [st('bleed', 3, 'all')] },
-  stoneskin: { name: 'Stone Skin', mp: 6, acts: [bar('mag', 3)] },
-  barrage: { name: 'Arcane Barrage', mp: 12, acts: [dmg('mag', 2, 'lowest', true), dmg('mag', 1, 'highest', true)] },
+  stoneskin: { name: 'Stoneform', mp: 6, acts: [buff('def', 4)] },
+  barrage: { name: 'Arcane Barrage', mp: 12, acts: [dmg('spells', 1, 'highest', true)] },
 };
 
 export const MORE_ITEMS: Mod[] = [
@@ -395,7 +401,7 @@ export const MORE_ITEMS: Mod[] = [
   I('snare', 'Snare', 27, 'Battle start: Bleed 2 the strongest foe', 'hunt', ['trap', pal('hunt')], { fx: [on('start', st('bleed', 2, 'highest'))] }),
   I('skinknife', 'Skinning Knife', 30, '+5 ATK. Hits on marked foes Bleed 2', 'hunt', ['dagger', pal('hunt')], { stats: { atk: 5 }, fx: [vs('hit', 'mark', st('bleed', 2))] }),
   I('trackboots', 'Tracker Boots', 33, '+4 SPD. Battle start: Mark 2 the strongest foe', 'hunt', ['boots', pal('hunt')], { stats: { spd: 4 }, fx: [on('start', st('mark', 2, 'highest'))] }),
-  I('falcon', 'Pet Falcon', 42, 'Each turn it rakes the strongest foe: -1 DEF, -1 RES and Mark 1', 'hunt', ['owl', pal('hunt')], { fx: [pet('Your falcon rakes', weaken('def', 1, 'highest'), weaken('res', 1, 'highest'), st('mark', 1, 'highest'))] }),
+  I('falcon', 'Pet Falcon', 42, 'Each turn it rakes the strongest foe: -1 DEF, -1 SPD and Mark 1', 'hunt', ['owl', pal('hunt')], { fx: [pet('Your falcon rakes', weaken('def', 1, 'highest'), weaken('spd', 1, 'highest'), st('mark', 1, 'highest'))] }),
   I('ledger', 'Bounty Ledger', 45, 'Hits on Tracked foes deal +40% ATK', 'hunt', ['scroll', pal('blood')], { fx: [vs('hit', 'tracked', dmg('atk', 0.4))] }),
   I('warhorn', 'War Horn', 48, 'When a foe falls: Mark 2 to all', 'hunt', ['horn', pal('blood')], { fx: [on('kill', st('mark', 2, 'all'))] }),
   I('bloodhound', 'Pet Bloodhound', 54, 'Each turn it hunts the weakest foe: Mark 1. Every 3rd turn it pins it down (Tracked)', 'hunt', ['cat', pal('hunt')], { fx: [pet('Your bloodhound hunts', st('mark', 1, 'lowest')), { on: 'turn', n: 3, do: [st('tracked', 1, 'lowest')], say: 'Your bloodhound pins' }] }),
@@ -467,13 +473,13 @@ export const MORE_SKILLS: Mod[] = [
   K('icelance', 'Ice Lance', 15, 'Spell (7 MP): 1.4x MAG + Chill 2 to the strongest foe', 'frost', 'missile', { spell: 'icelance' }),
   K('acidrain', 'Acid Rain', 21, 'Spell (9 MP): Wet 1 + Poison 2 to all', 'poison', 'cloud', { spell: 'acidrain' }),
   K('tempest', 'Tempest', 30, 'Spell (13 MP): 1x MAG + Shock 3 to all', 'storm', 'arc', { spell: 'tempest' }),
-  K('bloodleech', 'Blood Leech', 15, 'Spell (7 MP): 1x MAG to the weakest foe, heal 0.6x MAG', 'blood', 'fangs', { spell: 'bloodleech' }),
+  K('bloodleech', 'Blood Price', 15, 'Spell (7 MP): 1x MAG to the weakest foe, heal 0.6x MAG', 'blood', 'fangs', { spell: 'bloodleech' }),
   K('madness', 'Madness', 33, 'Spell (14 MP): Shock 2 to all', 'mind', 'swirl', { spell: 'madness' }),
-  K('frostnova', 'Frost Nova', 24, 'Spell (10 MP): 0.8x MAG + Chill 3 to all', 'frost', 'flake', { spell: 'frostnova' }),
+  K('frostnova', 'Flash Freeze', 24, 'Spell (10 MP): 0.8x MAG + Chill 3 to all', 'frost', 'flake', { spell: 'frostnova' }),
   K('venombolt', 'Venom Bolt', 12, 'Spell (5 MP): 0.7x MAG + Poison 3 to the weakest foe', 'poison', 'dropskull', { spell: 'venombolt' }),
   K('staticfield', 'Static Field', 12, 'Spell (6 MP): Shock 2 to all', 'storm', 'bolt', { spell: 'staticfield' }),
   K('bloodrain', 'Blood Rain', 24, 'Spell (11 MP): Bleed 3 to all', 'blood', 'drop', { spell: 'bloodrain' }),
-  K('stoneskin', 'Stone Skin', 12, 'Spell (6 MP): barrier 3x MAG', 'guard', 'bricks', { spell: 'stoneskin' }),
+  K('stoneskin', 'Stoneform', 12, 'Spell (6 MP): barrier 3x MAG', 'guard', 'bricks', { spell: 'stoneskin' }),
   K('barrage', 'Arcane Barrage', 27, 'Spell (12 MP): 2x MAG to the weakest foe, 1x MAG to the strongest', 'mana', 'triple', { spell: 'barrage' }),
   // fire
   K('sparks', 'Sparks', 9, 'Each spell: Burn 2 to all foes, and Burn 1 on you', 'fire', 'sparkle', { fx: [on('cast', st('burn', 2, 'all'), self('burn', 1))] }),
@@ -572,7 +578,7 @@ export const MORE_SKILLS: Mod[] = [
   K('prankster', 'Prankster', 6, 'Hits Wet 1 and Oil 1. Slippery!', 'odd', 'bubble', { fx: [on('hit', st('wet', 1), st('oil', 1))] }),
   K('chaos', 'Chaos Theory', 9, 'Battle start: Burn 2, Chill 2 and Shock 2 on every foe, and on you', 'odd', 'sparkle', { fx: [on('start', st('burn', 2, 'all'), st('chill', 2, 'all'), st('shock', 2, 'all'), self('burn', 2), self('chill', 2), self('shock', 2))] }),
   K('raven', 'Summon Raven', 18, 'A raven: each turn it pecks the eyes of the strongest foe: -2 ATK', 'pet', 'feather', { fx: [pet('Your raven pecks', weaken('atk', 2, 'highest'))] }),
-  K('imp', 'Summon Imp', 21, 'An imp: each turn it taunts the strongest foe: -2 RES and Burn 1', 'pet', 'flame', { fx: [pet('Your imp jeers', weaken('res', 2, 'highest'), st('burn', 1, 'highest'))] }),
+  K('imp', 'Summon Imp', 21, 'An imp: each turn it taunts the strongest foe: -2 DEF and Burn 1', 'pet', 'flame', { fx: [pet('Your imp jeers', weaken('def', 2, 'highest'), st('burn', 1, 'highest'))] }),
   K('serpent', 'Summon Serpent', 21, 'A serpent: each turn it coils around the strongest foe: -2 SPD and Poison 1', 'pet', 'dropskull', { fx: [pet('Your serpent coils', weaken('spd', 2, 'highest'), st('poison', 1, 'highest'))] }),
   // ---- high risk, high reward ----
   K('reckless', 'Reckless Swing', 18, '+8 ATK, -4 DEF', 'power', 'blade', { stats: { atk: 8, def: -4 } }),

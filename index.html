@@ -613,6 +613,7 @@ button.primary:active { box-shadow: inset 3px 3px 0 #bd6c4a !important; }
 
 /* touch + tooltips on: tip text inside the boxes */
 .tipin { display: none; }
+.dl { display: block; }
 body.tipsin .tipin { display: block; font: 400 15px var(--body); line-height: 1.15; color: #e4edf9; text-align: center; padding: 2px 4px 0; white-space: normal; word-break: break-word; }
 body.tipsin .tile .tipin, body.tipsin .clscard .tipin { font-size: 14px; color: #c0cbdc; }
 body.tipsin .stat { flex-wrap: wrap; height: auto !important; }
@@ -815,6 +816,10 @@ img.champ { scale: -1 1; }
 /* Necromancer's skeletons: in front of the hero, facing the foes */
 .side.h .allies { display: flex; align-items: end; gap: 6px; }
 .unit.ally .spr { width: clamp(40px, 7vw, 64px); scale: -1 1; }
+.side.h .pets { display: grid; grid-template-columns: repeat(2, auto); align-items: end; gap: 4px 8px; align-self: end; margin: 0 0 4px 6px; }
+.side.h .pet { position: relative; transition: transform .18s, filter .18s; filter: drop-shadow(0 3px 0 #0005); }
+.side.h .pet .spr { display: block; width: clamp(26px, 4.2vw, 40px); image-rendering: pixelated; }
+.side.h .pet.act { transform: translateY(-8px) scale(1.15); filter: drop-shadow(0 0 6px #ffd84a); }
 .unit.ally .nm span { display: none; }
 .unit.ally.gone { opacity: 0; transform: scale(.6) translateY(10px); } /* the other hero faces you; 'scale' leaves the arena's own transforms alone */
 body.lite .vs-keep.vs-keep.vs-keep.vs-keep, body.names .vs-keep.vs-keep.vs-keep.vs-keep { display: block !important; }
