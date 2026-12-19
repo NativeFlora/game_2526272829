@@ -1,5 +1,6 @@
 // Between rooms the hero meets one NPC. Every offer can be taken once per visit and is paid in gold or xp.
-import { ITEMS, SKILLS, Mod, Stats, Fx, Flag, Status, STATUS_INFO } from './data';
+import { ITEMS, SKILLS, SPELLS, Mod, Stats, Fx, Flag, Status, STATUS_INFO, spellMp } from './data';
+import { describe } from './describe';
 import { PETS } from './content';
 import { Rng, mulberry32, seedOf, shuffle } from './rng';
 
@@ -42,6 +43,7 @@ export const BOONS: Mod[] = [
   ...(['burn', 'wet', 'shock', 'oil'] as Status[]).map(s => B(`b_start_${s}`, `${STATUS_INFO[s].name} Ward`, `Battle start: ${STATUS_INFO[s].name} 2 to all`, 'gem', undefined, [{ on: 'start', do: [st(s, 2, 'all')] }])),
   ...(['burn', 'chill', 'shock', 'poison', 'bleed', 'wet', 'oil'] as Status[]).map(s => B(`b_ench_${s}`, `${STATUS_INFO[s].name} Enchantment`, `Your hits ${STATUS_INFO[s].name} 1`, 'sword', undefined, [{ on: 'hit', do: [st(s, 1)] }])),
 ];
+for (const m of BOONS) if (!/^lv\d+$/.test(m.id)) m.desc = describe(m, SPELLS, spellMp);
 export const boonIcon = (m: Mod) => (m as Mod & { icon?: string }).icon ?? 'gem';
 
 // ---------- NPCs ----------

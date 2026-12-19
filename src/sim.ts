@@ -1,7 +1,7 @@
 import {
   BASE, BOSSES, ITEMS, MONSTERS, SHOP_SIZE, SKILLS, BUDGET, DAILY_ROOMS, BOSS_NAMES, BOSS_EPITHETS, PRICE_SWING, SPELLS, SCORE,
   CLASSES, THEMES, MINIONS, purse, procs, Mod, Stats, Flag, MonsterType, Ability, Spell, HeroClass, Fx, Spec, Status, Act, Who, Src,
-  spellMp, FoeStat, REACTIONS, BOSS_HEX, ELITE_TRAITS, THEMES as THEME_OF, MONSTERS as MONSTER_LIST, MINIONS as MINION_LIST, HARD_FROM, HeroCond, SPELL_POWER, DOT_POWER, MP_PER_DMG,
+  spellMp, FoeStat, REACTIONS, BOSS_HEX, ELITE_TRAITS, THEMES as THEME_OF, MONSTERS as MONSTER_LIST, MINIONS as MINION_LIST, HARD_FROM, HeroCond, DOT_POWER, MP_PER_DMG, START_BOOST, START_TURNS,
 } from './data';
 import { DIFF, DIFF_BASE } from './difficulty';
 import { PETS } from './content';
@@ -64,7 +64,7 @@ export function day(date: string, diff?: number[]): Day {
   items.sort((a, b) => price[a.id] - price[b.id]);
   items.unshift(...starters);
   skills.sort((a, b) => price[a.id] - price[b.id]);
-  // rolled in this order so every day's seed stays the same; the old RES roll now comes as 2 MP per point
+  // rolled in this order so every day's seed stays the same; the old RES roll now comes as 2 MP per point (heroes and foes have no RES)
   const maxHp = rint(r, 36, 46), maxMp = rint(r, 10, 20), atk = rint(r, 5, 7), def = rint(r, 2, 4), mag = rint(r, 3, 7), res = rint(r, 0, 2);
   const base: Stats = { ...BASE, maxHp, maxMp: maxMp + 2 * res, atk, def, mag, spd: rint(r, 8, 12), crit: rint(r, 0, 1), evade: rint(r, 0, 1) };
   const boss = BOSSES[rint(r, 0, BOSSES.length - 1)];
@@ -81,20 +81,20 @@ export function withClass(d: Day, id?: string): Day {
   return { ...d, cls, base };
 }
 
-export interface HeroFx { fx: Fx; src: string; pet: boolean; count: number }
+export interface HeroFx { fx: Fx; src: string; pet: boolean; count: number; id: string }
 export function heroStats(d: Day, owned: Build): { stats: Stats; flags: Set<Flag>; fx: HeroFx[]; spec: Set<Spec> } {
   const stats = { ...d.base };
   const flags = new Set<Flag>();
   const fx: HeroFx[] = [];
   const spec = new Set<Spec>();
   d.cls.flags?.forEach(f => flags.add(f));
-  d.cls.fx?.forEach(f => fx.push({ fx: f, src: d.cls.ability, pet: !!f.say, count: 0 }));
+  d.cls.fx?.forEach(f => fx.push({ fx: f, src: d.cls.ability, pet: !!f.say, count: 0, id: `cls:${d.cls.id}` }));
   d.cls.spec?.forEach(x => spec.add(x));
   for (const m of [...owned.items, ...owned.skills, ...(owned.boons ?? [])].map(modById)) {
     const lv = /^lv\d+$/.test(m.id) ? levelGain(+m.id.slice(2), d.cls) : m.stats; // levels grow by class
     for (const [k, v] of Object.entries(lv ?? {})) (stats as any)[k] += v as number;
     m.flags?.forEach(f => flags.add(f));
-    m.fx?.forEach(f => fx.push({ fx: f, src: m.name, pet: !!f.say, count: 0 }));
+    m.fx?.forEach(f => fx.push({ fx: f, src: m.name, pet: !!f.say, count: 0, id: m.id }));
     m.spec?.forEach(x => spec.add(x));
   }
   if (spec.has('glass')) stats.maxHp = Math.round(stats.maxHp * 0.6);
@@ -104,7 +104,7 @@ export function heroStats(d: Day, owned: Build): { stats: Stats; flags: Set<Flag
 }
 
 export interface Foe {
-  ch: string; name: string; hp: number; maxHp: number; atk: number; def: number; mag: number; res: number; spd: number;
+  ch: string; name: string; hp: number; maxHp: number; atk: number; def: number; mag: number; spd: number;
   abil: Ability[]; boss: boolean; art: string[]; kind: string;
   /** Elite: tougher, and its hits leave this condition on you. */
   elite?: [HeroCond, number];
@@ -112,6 +112,8 @@ export interface Foe {
   edge?: Edge;
   /** Speedy: hits batter your armour. */
   fast?: boolean;
+  /** The spell it casts every 3rd turn (foes that cast), rolled from the day's seed. */
+  spell?: FoeSpell;
 }
 
 const BOSS_THREAT = 1250;
@@ -121,6 +123,23 @@ export const INF_GROWTH = 1.24;
 let probe = 1;
 export const setProbe = (k: number) => { probe = k; };
 
+/** Foe spells: what a caster throws every 3rd turn. [name, x MAG, what it leaves on you, verb] */
+export type FoeSpell = 'bolt' | 'fireball' | 'frostbolt' | 'venom' | 'thunder' | 'hex' | 'leech' | 'grease';
+export const FOE_SPELLS: Record<FoeSpell, { name: string; x: number; leaves?: [HeroCond | 'oil', number]; heal?: number; verb: string }> = {
+  bolt: { name: 'Magic Bolt', x: 1.6, verb: 'blasts' },
+  fireball: { name: 'Fireball', x: 1.1, leaves: ['burn', 3], verb: 'hurls a fireball at' },
+  frostbolt: { name: 'Frostbolt', x: 1.2, leaves: ['chill', 3], verb: 'hurls a frostbolt at' },
+  venom: { name: 'Venom Spit', x: 1, leaves: ['poison', 3], verb: 'spits venom at' },
+  thunder: { name: 'Thunder', x: 1.2, leaves: ['shock', 2], verb: 'calls thunder on' },
+  hex: { name: 'Hex', x: 1.2, leaves: ['mark', 1], verb: 'hexes' },
+  leech: { name: 'Life Leech', x: 1.3, heal: 0.6, verb: 'leeches' },
+  grease: { name: 'Grease', x: 1, leaves: ['oil', 3], verb: 'greases' },
+};
+/** A caster's spell: fixed by the day, room and slot, so every player meets the same one. */
+export const foeSpellFor = (date: string, n: number, i: number): FoeSpell => {
+  const k = Object.keys(FOE_SPELLS) as FoeSpell[];
+  return k[Math.floor(mulberry32(seedOf(`${date}:room:${n}:spell:${i}`))() * k.length)];
+};
 export function roomFoes(d: Day, n: number): Foe[] {
   const r = mulberry32(seedOf(`${d.date}:room:${n}`));
   // rooms 1-5 use the calibrated multipliers. Infinite rooms start from rooms 4 and 5 and then compound (see INF_GROWTH below)
@@ -132,16 +151,16 @@ export function roomFoes(d: Day, n: number): Foe[] {
     const grow = Math.max(0.05, 1 + (dm - 1) * 0.6);
     const f: Foe = {
       ch: t.ch, name, hp, maxHp: hp, atk: Math.round(t.atk * norm * grow), def: Math.round(t.def * (1 + (m - 1) * 0.5)),
-      mag: Math.round(t.mag * norm * grow), res: Math.round(t.res * (1 + (m - 1) * 0.5)), spd: t.spd, abil: t.abil, boss, art: t.art, kind: t.name,
+      mag: Math.round(t.mag * norm * grow), spd: t.spd, abil: t.abil, boss, art: t.art, kind: t.name,
     };
     // every foe is FOE_SCALE stronger across the board (speed by FOE_SPD), then tougher still in one way (see EDGE)
     const sc = boss ? BOSS_SCALE : FOE_SCALE;
     f.hp = f.maxHp = Math.round(f.hp * sc); f.atk = Math.round(f.atk * sc); f.mag = Math.round(f.mag * sc);
-    f.def = Math.round(f.def * sc); f.res = Math.round(f.res * sc); f.spd = Math.round(f.spd * FOE_SPD);
+    f.def = Math.round(f.def * sc); f.spd = Math.round(f.spd * FOE_SPD);
     const deep = n > DAILY_ROOMS, e = (deep ? INF_EDGE[t.name] : undefined) ?? EDGE[t.name], k = boss ? EDGE_BOSS : EDGE_ROOM;
     f.edge = e; if (deep && INF_ABIL[t.name]) f.abil = [...f.abil, ...INF_ABIL[t.name]];
     if (e === 'atk') { f.atk = Math.round(f.atk * (1 + k)); f.mag = Math.round(f.mag * (1 + k)); }
-    else if (e === 'def') { f.def = Math.round(f.def * (1 + 3 * k)) + Math.round(3 * k); f.res = Math.round(f.res * (1 + 3 * k)) + Math.round(3 * k); }
+    else if (e === 'def') f.def = Math.round(f.def * (1 + 3 * k)) + Math.round(3 * k);
     else if (e === 'spd') f.spd = Math.round(f.spd * (1 + 1.5 * k));
     // speedy room foes (a speed edge, or SPD 18+) trade punch for pace
     if (!boss && (e === 'spd' || t.spd >= 18)) { f.fast = true; f.atk = Math.max(1, Math.round(f.atk * SPEEDY_HIT)); f.mag = Math.round(f.mag * SPEEDY_HIT); f.hp = f.maxHp = Math.max(1, Math.round(f.hp * SPEEDY_HP)); }
@@ -191,11 +210,12 @@ export function roomFoes(d: Day, n: number): Foe[] {
     const g = Math.pow(INF_GROWTH, past), gd = Math.sqrt(g), sp = Math.round(0.3 * past * past + past / 3); // speed tracks the fastest builds (about 0.3 x rooms past 5, squared)
     foes.forEach(f => {
       f.hp = f.maxHp = Math.round(f.hp * g); f.atk = Math.round(f.atk * g); f.mag = Math.round(f.mag * g);
-      f.def = Math.round(f.def * gd); f.res = Math.round(f.res * gd); f.spd += sp;
+      f.def = Math.round(f.def * gd); f.spd += sp;
       if (f.elite) { const pool = ELITE_TRAITS.filter(a => !f.abil.includes(a)); for (let j = 0; j < Math.floor(past / 8) && pool.length; j++) f.abil = [...f.abil, pool.splice(rint(r, 0, pool.length - 1), 1)[0]]; }
       if (n >= HARD_FROM && r() < Math.min(0.8, 0.25 + 0.03 * (n - HARD_FROM))) f.abil = [...f.abil, 'track'];
     });
   }
+  foes.forEach((f, i) => { if (f.abil.includes('bolt')) f.spell = foeSpellFor(d.date, n, i); });
   if (probe !== 1) foes.forEach(f => { f.hp = f.maxHp = Math.max(1, Math.round(f.hp * probe)); f.atk = Math.round(f.atk * probe); f.mag = Math.round(f.mag * probe); });
   return foes;
 }
@@ -218,6 +238,7 @@ export interface Ev {
   add?: Foe;        // a foe that joins the fight (summoned)
   al?: string;      // your allies (skeletons) as 'hp/max hp/max', once any has been raised (animation only)
   ally?: number;    // the ally acting, or being hit, in this event (animation only)
+  pet?: string;     // the pet acting in this event: its item or skill id, or cls:<class> (animation only)
 }
 
 export type Choice = 'loot' | 'purse' | 'heal' | 'all' | 'skip' | 'rise'; // 'all' after a boss; 'skip' kept for old replays; 'rise': the Lich died here and rose again
@@ -314,8 +335,6 @@ export function sell(run: Run, id: string): boolean {
 export const hpOf = (run: Run) => Math.max(0, heroStats(run.day, run.owned).stats.maxHp - run.lost);
 export const mpOf = (run: Run) => Math.max(0, heroStats(run.day, run.owned).stats.maxMp - run.mpLost);
 
-/** Battle-start buffs: x1.6 strength, for your first 5 turns of each fight. */
-const START_BOOST = 1.6, START_TURNS = 5;
 const MAX_TICKS = 4000;
 const isSpell = (m: Mod) => !!m.flags?.some(f => f.startsWith('sp:'));
 /** A spell that deals damage (the shop guarantees one). */
@@ -323,7 +342,7 @@ export const isDmgSpell = (m: Mod) => !!m.flags?.some(f => { const x = f.startsW
   return !!x && (['missile', 'bolt', 'fireball', 'frost', 'drain'].includes(x) || !!SPELLS[x]?.acts?.some(a => a.k === 'dmg')); });
 /** A shop with no weapon or no armour gets one of this many of the cheapest weapons (5+ ATK) / armours (4+ DEF) up front. */
 export const STARTER = 5;
-/** Each kind of foe's one edge: harder hits (ATK and MAG), thicker hide (DEF and RES), more speed, or a condition its blows
+/** Each kind of foe's one edge: harder hits (ATK and MAG), thicker hide (DEF), more speed, or a condition its blows
  *  leave on you, even ones your barrier or a ward blocks (an evade dodges it). Sized by EDGE_ROOM / EDGE_BOSS. */
 /** Infinite mode (past room 5): more foes leave conditions. Edge swaps and extra abilities. */
 export const INF_EDGE: Record<string, Edge> = { bat: 'bleed', 'goblin shaman': 'burn', vampire: 'bleed', drake: 'burn' };
@@ -340,8 +359,8 @@ export const EDGE: Record<string, Edge> = {
 export const SPEEDY_HIT = 0.6, SPEEDY_HP = 0.7, BATTER = 0.1;
 /** Daily-room foes never top this SPD (a baseline hero has 8-12). */
 export const FOE_SPD_CAP = 17;
-export const EDGE_ROOM = 0.4, EDGE_BOSS = 0.3, FOE_SCALE = 1.15, BOSS_SCALE = 1.02, FOE_SPD = 1;
-/** Edge sizes for the same edge k: ATK x(1+k), DEF/RES x(1+3k)+3k, SPD x(1+1.5k), a condition of 1 stack per 10% of k. */
+export const EDGE_ROOM = 0.4, EDGE_BOSS = 0.3, FOE_SCALE = 1.25, BOSS_SCALE = 1.03, FOE_SPD = 1;
+/** Edge sizes for the same edge k: ATK x(1+k), DEF x(1+3k)+3k, SPD x(1+1.5k), a condition of 1 stack per 10% of k. */
 export const edgeStacks = (k: number) => Math.max(1, Math.round(k / 0.1));
 /** Skeletons (Necromancer): HP skelHp x MAG, strike for skelHit x MAG, at most skelMax. */
 export const ALLY = { skelHp: 4, skelHit: 1, skelMax: 3 };
@@ -353,7 +372,7 @@ const has = (f: Foe, a: Ability) => f.abil.includes(a);
 export const SMITE_MP = 3;
 
 const STATUSES: Status[] = ['burn', 'chill', 'shock', 'poison', 'bleed', 'wet', 'oil', 'mark', 'confuse', 'tracked'];
-const CAP: Record<Status, number> = { burn: 40, chill: 9, shock: 10, poison: 30, bleed: 30, wet: 9, oil: 9, mark: 10, confuse: 5, tracked: 1 };
+const CAP: Record<Status, number> = { burn: 40, chill: 9, shock: 10, poison: 30, bleed: 30, wet: 9, oil: 40, mark: 10, confuse: 5, tracked: 1 };
 type FoeSt = Record<Status, number> & { frozen: number; blind: number; guard: number };
 
 /** opts (vs duels and their probes only): fight these foes instead of the room's, for at most maxRounds rounds. */
@@ -380,7 +399,7 @@ export interface PvpSide {
 export interface PvpOpp { name: string; cls: string; hp0: number; maxHp: number; stats: Stats; link: { side: PvpSide | null } }
 function pvpFoe(p: PvpOpp): Foe {
   const o = () => p.link.side;
-  const off = { atk: 0, def: 0, mag: 0, res: 0, spd: 0 }; // what pets and gear took off this foe
+  const off = { atk: 0, def: 0, mag: 0, spd: 0 }; // what pets and gear took off this foe
   const f = { ch: '@', name: p.name, kind: `hero:${p.cls}`, maxHp: p.maxHp, abil: [], boss: true, art: [] } as unknown as Foe;
   Object.defineProperty(f, 'hp', {
     enumerable: true,
@@ -389,7 +408,6 @@ function pvpFoe(p: PvpOpp): Foe {
   });
   for (const k of ['atk', 'def', 'mag', 'spd'] as const)
     Object.defineProperty(f, k, { enumerable: true, get: () => (o()?.stat(k) ?? p.stats[k]) + off[k], set: (v: number) => { off[k] = v - (o()?.stat(k) ?? p.stats[k]); } });
-  Object.defineProperty(f, 'res', { enumerable: true, get: () => off.res, set: (v: number) => { off.res = v; } }); // heroes have no RES: MP guards them
   return f;
 }
 
@@ -492,7 +510,9 @@ function battle(run: Run, record: boolean, opts: FightOpts) {
     }
   };
   /** Conditions foes put on you (poison is tracked above for history). */
-  const H = { bleed: 0, mark: 0, burn: 0, chill: 0, tracked: 0, shock: 0 };
+  const H = { bleed: 0, mark: 0, burn: 0, chill: 0, tracked: 0, shock: 0, oil: 0 };
+  /** Oil is reciprocal: whoever applies it, you get slicked too (+1 Evade per stack, max 5, halves each turn). */
+  const oilYou = (n: number) => { if (n > 0) H.oil = Math.min(CAP.oil, H.oil + n); };
   let haloN = 0;
   const hex = (k: HeroCond, n: number, f: Foe | string) => {
     if (k === 'burn' && spec.has('fallen')) { const b = addBarrier(`halo${haloN++}`, n); ev('shield', `Your broken halo turns Burn ${n} into ${b} barrier.`, -1, -1, b, true); return; }
@@ -510,12 +530,12 @@ function battle(run: Run, record: boolean, opts: FightOpts) {
   const addBarrier = (src: string, v: number) => { v = Math.round(v); const cur = bars.get(src) ?? 0; if (v <= cur) return 0; bars.set(src, v); barrier += v - cur; return v - cur; };
   const soak = (x: number) => { barrier -= x; for (const [k, v] of bars) { if (x <= 0) break; const t = Math.min(v, x); bars.set(k, v - t); x -= t; } };
   /** Stats pets and gear have taken off each foe this battle (shown as badges like 'def-3'). */
-  const FSTATS: FoeStat[] = ['atk', 'def', 'mag', 'res', 'spd'];
-  const weak: Record<FoeStat, number>[] = foes.map(() => ({ atk: 0, def: 0, mag: 0, res: 0, spd: 0 }));
-  const orig = foes.map(f => ({ atk: f.atk, def: f.def, mag: f.mag, res: f.res, spd: f.spd }));
+  const FSTATS: FoeStat[] = ['atk', 'def', 'mag', 'spd'];
+  const weak: Record<FoeStat, number>[] = foes.map(() => ({ atk: 0, def: 0, mag: 0, spd: 0 }));
+  const orig = foes.map(f => ({ atk: f.atk, def: f.def, mag: f.mag, spd: f.spd }));
   const badges = () => S.map((r, i) => (foes[i].hp > 0 ? [r.frozen ? 'frozen' : '', r.blind ? 'blind' : '', ...STATUSES.map(k => (r[k] > 0 ? k + r[k] : '')), ...FSTATS.map(k => (weak[i][k] > 0 ? `${k}-${weak[i][k]}` : ''))].filter(Boolean).join(' ') : ''));
   let heroBadges = () => '';
-  let spellNow = '', reflNow = false, allyNow = -1; // animation tags for the next events
+  let spellNow = '', reflNow = false, allyNow = -1, petNow = ''; // animation tags for the next events
   const ev = record
     ? (kind: EvKind, msg: string, actor = -1, target = -1, amt = 0, magic = false, el?: string) => {
       const e: Ev = { kind, msg, room: n, hp: Math.max(0, Math.round(hp)), maxHp: s.maxHp, mp: Math.round(mp), maxMp: s.maxMp, foes: foes.map(f => Math.max(0, f.hp)), actor, target, amt, magic, el, fs: badges(), hs: heroBadges() };
@@ -523,6 +543,7 @@ function battle(run: Run, record: boolean, opts: FightOpts) {
       if (reflNow) e.refl = true;
       if (allies.length) e.al = allies.map(a => `${Math.max(0, Math.round(a.hp))}/${a.maxHp}`).join(' ');
       if (allyNow >= 0) e.ally = allyNow;
+      if (petNow) e.pet = petNow;
       events.push(e);
     }
     : () => {};
@@ -559,12 +580,12 @@ function battle(run: Run, record: boolean, opts: FightOpts) {
     return d;
   };
   const flushSiphon = () => { if (siphon >= 1) { const amt = Math.floor(siphon); siphon -= amt; heroHeal(amt, 'Siphon restores you.'); } };
-  /** All hero-side damage to foe i. mode: phys (minus DEF), magic (minus RES), true, dot (no shock/shatter). */
-  const harm = (i: number, raw: number, mode: DmgMode): number => {
+  /** All hero-side damage to foe i. mode: phys (minus DEF), magic (ignores armour), true, dot (no shock/shatter). */
+  const harm = (i: number, raw: number, mode: DmgMode, dotMul = DOT_POWER): number => {
     const f = foes[i], R = S[i];
     if (f.hp <= 0) return 0;
-    if (mode === 'dot') raw *= DOT_POWER; // status damage on foes (burn, poison, bleed)
-    let base = mode === 'phys' ? raw - f.def : mode === 'magic' ? raw - f.res : raw;
+    if (mode === 'dot') raw *= dotMul; // status damage on foes (burn, bleed; poison deals its stacks)
+    let base = mode === 'phys' ? raw - f.def : raw;
     base = Math.max(1, base);
     let mult = dmgMul * (1 + 0.1 * R.mark) * (R.tracked ? 1.2 : 1);
     if (sp('domino')) mult *= 1 + Math.max(0, 1 - hp / s.maxHp); // Desperation: +1% damage per 1% HP missing
@@ -575,7 +596,7 @@ function battle(run: Run, record: boolean, opts: FightOpts) {
         if (sp('chain')) { const j = next(i); if (j >= 0) S[j].shock = Math.min(CAP.shock, S[j].shock + Math.floor(R.shock / 2)); }
         R.shock = 0;
       }
-      if (R.frozen) { mult *= sp('frostbite') ? 2.5 : 1.5; R.frozen = 0; }
+      if (R.frozen) { mult *= s.critMult + (sp('frostbite') ? 1 : 0); R.frozen = 0; } // Shatter: crit damage, on top of any crit
       if (sp('exploit')) mult *= 1 + 0.08 * STATUSES.filter(k => R[k] > 0).length; // Exploit Weakness: +8% per different status
       if (casting) { if (sp('overcharge')) mult *= 2; if (sp('wild')) mult *= 2; }
     }
@@ -615,8 +636,10 @@ function battle(run: Run, record: boolean, opts: FightOpts) {
     } else ev('react', `${name} on ${the(t)}!`, -1, i, 0, true, 'react');
     trig('react', i);
   };
-  const freeze = (i: number) => { if (S[i].guard > 0) { ev('react', `${cap(the(foes[i]))} shakes off the ice!`, -1, i, 0, true, 'chill'); return; } S[i].frozen = 1; };
-  const blind = (i: number) => { if (S[i].guard > 0) return; S[i].blind = 1; };
+  const freeze = (i: number) => { if (held(i, 'frozen')) { ev('react', `${cap(the(foes[i]))} shakes off the ice!`, -1, i, 0, true, 'chill'); return; } S[i].frozen = 1; };
+  const blind = (i: number) => { if (held(i, 'blind')) return; S[i].blind = 1; };
+  /** Guarded (or already held): a Freeze, Blind or Confusion wouldn't stick, so what would set it off is kept, not spent. */
+  const held = (i: number, k: 'frozen' | 'blind' | 'confuse') => S[i].guard > 0 || S[i][k] > 0;
   // Statuses land all at once (one trigger's worth), then reactions resolve, earliest-owned gear first.
   const prio: Partial<Record<Status, number>> = {};
   {
@@ -639,7 +662,7 @@ function battle(run: Run, record: boolean, opts: FightOpts) {
   const apply = (i: number, k: Status, n: number, quiet = false) => {
     const R = S[i];
     if (foes[i].hp <= 0 || n <= 0) return;
-    if (k === 'confuse' && R.guard > 0) return; // shaken off, like Freeze and Steam
+    if (k === 'confuse' && held(i, 'confuse')) return; // shaken off, like Freeze and Steam
     if (!quiet && sp('sage')) n += 1;
     if (cls === 'warlock') n += 1;
     if (k === 'burn' && sp('kiln')) n *= 2;
@@ -681,9 +704,9 @@ function battle(run: Run, record: boolean, opts: FightOpts) {
             trig('react', i); reap();
             break;
           }
-          case 'Steam': if (!(R.wet && R.burn)) { ok = false; break; } { const d = 2 * R.burn; R.burn = 0; R.wet--; blind(i); react(i, 'Steam', d); } break;
+          case 'Steam': if (!(R.wet && R.burn) || held(i, 'blind')) { ok = false; break; } { const d = 2 * R.burn; R.burn = 0; R.wet--; blind(i); react(i, 'Steam', d); } break;
           case 'Thaw': if (!(R.burn && R.chill)) { ok = false; break; } { const d = 3 * R.chill; R.chill = 0; R.burn--; react(i, 'Thaw', d); } break;
-          case 'Freeze': if (!(R.chill && R.wet)) { ok = false; break; } R.wet = 0; R.chill--; freeze(i); react(i, 'Freeze', 0); break;
+          case 'Freeze': if (!(R.chill && R.wet) || held(i, 'frozen')) { ok = false; break; } R.wet = 0; R.chill--; freeze(i); react(i, 'Freeze', 0); break;
           case 'Toxic smoke': {
             if (!(R.burn && R.poison)) { ok = false; break; }
             const share = Math.floor(R.poison / 2); R.burn--;
@@ -691,7 +714,7 @@ function battle(run: Run, record: boolean, opts: FightOpts) {
             react(i, 'Toxic smoke', 0);
             break;
           }
-          case 'Seizure': if (!(R.shock && R.poison) || R.guard > 0 || R.confuse) { ok = false; break; } R.shock = 0; R.poison--; R.confuse = Math.min(CAP.confuse, R.confuse + 1); react(i, 'Seizure', 0); break;
+          case 'Seizure': if (!(R.shock && R.poison) || held(i, 'confuse')) { ok = false; break; } R.shock = 0; R.poison--; R.confuse = Math.min(CAP.confuse, R.confuse + 1); react(i, 'Seizure', 0); break;
           case 'Hunt': if (!(R.mark && R.bleed) || R.tracked) { ok = false; break; } R.mark--; R.tracked = 1; react(i, 'Hunt', 0); break;
           case 'Hemorrhage': if (!(R.poison && R.bleed)) { ok = false; break; } { const d = 2 * R.bleed; R.bleed = 0; R.poison--; react(i, 'Hemorrhage', d); } break;
           case 'Superconduct': {
@@ -708,7 +731,7 @@ function battle(run: Run, record: boolean, opts: FightOpts) {
       }
       if (!fired) break;
     }
-    if (R.chill >= 5 && t.hp > 0) { R.chill = 0; if (R.guard > 0) freeze(i); else { R.frozen = 1; ev('react', `${cap(the(t))} is frozen solid!`, -1, i, 0, true, 'chill'); } }
+    if (R.chill >= 5 && t.hp > 0 && !held(i, 'frozen')) { R.chill -= 5; R.frozen = 1; ev('react', `${cap(the(t))} is frozen solid!`, -1, i, 0, true, 'chill'); } // only the 5 stacks go; while Guarded, Chill waits
     reap();
   };
 
@@ -717,7 +740,7 @@ function battle(run: Run, record: boolean, opts: FightOpts) {
     switch (src) {
       case 'flat': return 1; case 'atk': return s.atk; case 'mag': return s.mag; case 'def': return s.def;
       case 'maxHp': return s.maxHp; case 'spd': return s.spd; case 'amt': return amt; case 'gold': return run.gold; case 'xp': return run.xp;
-      case 'barrier': return barrier; case 'missing': return s.maxHp - hp; case 'mp': return mp;
+      case 'barrier': return barrier; case 'missing': return s.maxHp - hp; case 'mp': return mp; case 'spells': return s.mag * 0.6 * rotation.length;
     }
   };
   const targets = (who: Who | undefined, ti: number): number[] => {
@@ -740,15 +763,17 @@ function battle(run: Run, record: boolean, opts: FightOpts) {
           const n = a.n + Math.round((a.mag ?? 0) * s.mag);
           if (n <= 0) break;
           ts.forEach(i => apply(i, a.s, n));
+          if (a.s === 'oil' && ts.length) oilYou(n);
           if (ts.length) ev('status', isPet ? '' : `${who}: ${STATUS_LABEL[a.s]} ${n}${ts.length > 1 ? ' to all' : ` on ${the(foes[ts[0]])}`}.`, -1, ts.length > 1 ? -2 : ts[0], n, false, a.s);
           break;
         }
         case 'dmg': {
           const ts = targets(a.to, ti);
           const raw = Math.round(srcVal(a.src, amt) * a.x);
-          if (raw <= 0 || !ts.length) break;
+          if ((raw <= 0 && !a.per) || !ts.length) break;
           const mode = a.magic ? 'magic' : a.src === 'atk' ? 'phys' : 'true';
-          const got = ts.map(i => harm(i, a.src === 'amt' ? refl(i, raw) : raw, mode));
+          const got = ts.map(i => harm(i, a.src === 'amt' ? refl(i, raw) : raw + (a.per ? (a.pn ?? 0) * S[i][a.per] : 0), mode));
+          if (a.drain) heroHeal(Math.round(got.reduce((x, y) => x + y, 0) * a.drain), `${who} heals you.`);
           const wasRefl = reflNow; if (a.src === 'amt') reflNow = true;
           if (ts.length > 1) ev('spell', `${who}: ${Math.max(...got)} to all.`, -1, -2, Math.max(...got), !!a.magic);
           else ev('cast', isPet ? `${who} ${the(foes[ts[0]])} for ${got[0]}.` : `${who} hits ${the(foes[ts[0]])} for ${got[0]}.`, -1, ts[0], got[0], !!a.magic);
@@ -784,6 +809,21 @@ function battle(run: Run, record: boolean, opts: FightOpts) {
           if (ts.length) ev('status', `${who}: ${ts.length > 1 ? 'every foe loses' : `${the(foes[ts[0]])} loses`} ground.`, -1, ts.length > 1 ? -2 : ts[0], 0, false, 'chill');
           break;
         }
+        case 'freeze': case 'blind': {
+          for (const i of targets(a.to, ti)) {
+            if (a.k === 'freeze') { if (held(i, 'frozen')) { freeze(i); continue; } S[i].frozen = 1; ev('react', `${who}: ${the(foes[i])} is frozen solid!`, -1, i, 0, true, 'chill'); }
+            else { if (held(i, 'blind')) continue; S[i].blind = 1; ev('status', `${who}: ${the(foes[i])} is blinded.`, -1, i, 0, true, 'wet'); }
+          }
+          break;
+        }
+        case 'detonate': {
+          for (const i of targets(a.to, ti)) {
+            const n = S[i][a.s]; if (!n) continue;
+            const d = harm(i, n * a.x, 'true'); ev('cast', `${who}: ${STATUS_LABEL[a.s]} ${n} erupts on ${the(foes[i])} for ${d}.`, -1, i, d, true, a.s);
+          }
+          break;
+        }
+        case 'pay': { const d = Math.min(Math.max(0, Math.round(hp) - 1), Math.round(s.maxHp * a.x)); if (d > 0) { hp -= d; ev('hit', `${who}: you pay ${d} HP.`, -1, -1, d, true, 'bleed'); } break; }
         case 'cure': {
           let left = a.n, any = 0;
           while (left-- > 0) {
@@ -809,7 +849,9 @@ function battle(run: Run, record: boolean, opts: FightOpts) {
       if (h.fx.if && !(ti >= 0 && S[ti][h.fx.if] > 0)) continue;
       if (h.fx.n && ++h.count % h.fx.n !== 0) continue;
       const reps = h.pet && sp('pack') ? 2 : 1;
+      const prevPet = petNow; if (h.pet) petNow = h.id;
       for (let r = 0; r < reps; r++) doActs(h.fx.do, ti, amt, h.fx.say ?? h.src, h.pet);
+      petNow = prevPet;
     }
     curTrig = prevTrig;
     depth--; batch--;
@@ -820,15 +862,15 @@ function battle(run: Run, record: boolean, opts: FightOpts) {
   const rotation = rotationOf(run.day, run.owned);
   let spellIx = 0, casts = 0;
   const cost = (x: Spell) => spellMp(SPELLS[x].mp, cls === 'mage');
-  const magicHit = (i: number, mult: number) => harm(i, s.mag * mult * SPELL_POWER, 'magic');
   const fg = foes.map(() => 0);
   const turns = foes.map(() => 0);
   const swiftCount = foes.map(() => 0);
+  const oilCount = foes.map(() => 0);
   let hits = 0, blows = 0, actions = 0, frenzy = 0, stab = cls === 'rogue';
   const base0 = { atk: s.atk, def: s.def, mag: s.mag, spd: s.spd };
   heroBadges = () => [
     barrier > 0 && `barrier${Math.round(barrier)}`, poison > 0 && `poison${poison}`,
-    H.bleed > 0 && `hbleed${H.bleed}`, H.mark > 0 && `hmark${H.mark}`, H.burn > 0 && `hburn${H.burn}`, H.chill > 0 && `hchill${H.chill}`, H.shock > 0 && `hshock${H.shock}`, H.tracked > 0 && 'htracked',
+    H.bleed > 0 && `hbleed${H.bleed}`, H.mark > 0 && `hmark${H.mark}`, H.burn > 0 && `hburn${H.burn}`, H.chill > 0 && `hchill${H.chill}`, H.shock > 0 && `hshock${H.shock}`, H.oil > 0 && `hoil${H.oil}`, H.tracked > 0 && 'htracked',
     ...(['atk', 'def', 'mag', 'spd'] as const).map(k => { const d = s[k] - base0[k] + (k === 'atk' ? frenzy : 0); return d > 0 ? `${k}+${d}` : d < 0 ? `${k}${d}` : ''; }),
     stand && 'stand', wind && 'wind',
   ].filter(Boolean).join(' ');
@@ -841,34 +883,18 @@ function battle(run: Run, record: boolean, opts: FightOpts) {
     const prevSpell = spellNow; spellNow = x;
     let ti = lowest();
     if (def.acts) {
-      const first = def.acts.find(a => a.k === 'dmg' || a.k === 'st') as { to?: Who } | undefined;
+      const first = def.acts.find(a => 'to' in a) as { to?: Who } | undefined;
       if (first?.to === 'highest') ti = highest();
       ev('cast', `You cast ${def.name}.`, -1, -1, 0, true, 'cast');
       doActs(def.acts, ti, 0, def.name);
     } else {
-      const t = foes[ti];
       switch (x) {
-        case 'heal': heroHeal(s.mag * 3 + 10, 'You cast Heal.'); break;
-        case 'shield': { const b = addBarrier('Arcane Shield', s.mag * 4); ev('shield', `You cast Arcane Shield (${barrier}).`, -1, -1, b, true); break; }
-        case 'frost': {
-          const hs = foes.map((f, i) => (f.hp > 0 ? (fg[i] -= 50, magicHit(i, 1)) : 0));
-          ev('spell', `You cast Frost Nova! (${Math.max(...hs)} to all, slowed)`, -1, -2, Math.max(...hs), true);
-          foes.forEach((f, i) => apply(i, 'chill', 2)); break;
-        }
-        case 'fireball': {
-          const hs = foes.map((f, i) => (f.hp > 0 ? magicHit(i, 1.6) : 0));
-          ev('spell', `You cast Fireball! (${Math.max(...hs)} to all)`, -1, -2, Math.max(...hs), true);
-          foes.forEach((f, i) => apply(i, 'burn', 3)); break;
-        }
-        case 'bolt': { const d = magicHit(ti, 2.6); ev('cast', `Lightning Bolt hits ${the(t)} for ${d}.`, -1, ti, d, true); apply(ti, 'shock', 3); break; }
-        case 'drain': { const d = magicHit(ti, 1.6); ev('cast', `You drain ${the(t)} for ${d}.`, -1, ti, d, true); heroHeal(d, ''); break; }
         case 'raise': {
           const up = allies.filter(a => a.skel && a.hp > 0), hp = Math.round(s.mag * ALLY.skelHp);
           if (up.length < ALLY.skelMax) { allies.push({ name: 'skeleton', hp, maxHp: hp, skel: true }); ev('shield', `You raise a skeleton (${hp} HP) to fight beside you.`, -1, -1, hp, true); }
           else { up.forEach(a => { a.hp = a.maxHp; }); ev('shield', 'Your skeletons knit back together.', -1, -1, 0, true); }
           break;
         }
-        case 'missile': { const d = magicHit(ti, 1.3); ev('cast', `Magic Missile hits ${the(t)} for ${d}.`, -1, ti, d, true); break; }
       }
     }
     casting--;
@@ -902,6 +928,7 @@ function battle(run: Run, record: boolean, opts: FightOpts) {
     const f = foes[ti];
     run.attacks++;
     if (has(f, 'swift') && !S[ti].tracked && ++swiftCount[ti] % 6 === 0) { ev('miss', `${cap(the(f))} evades your blow.`, -1, ti); return; }
+    if (S[ti].oil > 0 && !S[ti].tracked && procs(Math.min(5, S[ti].oil), ++oilCount[ti])) { ev('miss', `Your blow slips off the oiled ${f.name}.`, -1, ti, 0, false, 'oil'); return; } // Oil: +1 Evade per stack for the foe, max +5
     hits++;
     if (sp('wild')) { // Wild Magic: weapon blows mend the foe instead
       const h = Math.min(f.maxHp - f.hp, Math.max(1, Math.round(s.atk + frenzy - f.def)));
@@ -935,7 +962,7 @@ function battle(run: Run, record: boolean, opts: FightOpts) {
     }
     if (s.lifesteal > 0) heroHeal(dmg * s.lifesteal, 'Lifesteal heals you.');
     if (cls === 'paladin' && foes[ti].hp > 0 && mp >= smiteCost) { mp -= smiteCost; const d = harm(ti, s.mag, 'magic'); ev('cast', `Smite hits ${the(foes[ti])} for ${d}.`, -1, ti, d, true); } // Smite: MP for MAG on every hit
-    if (cls === 'jester' && foes[ti].hp > 0) { const k = (['wet', 'oil', 'shock'] as Status[])[(n - 1) % 3]; apply(ti, k, 2); } // Mayhem: one trick per room
+    if (cls === 'jester' && foes[ti].hp > 0) { const k = (['wet', 'oil', 'shock'] as Status[])[(n - 1) % 3]; apply(ti, k, 2); if (k === 'oil') oilYou(2); } // Mayhem: one trick per room
     trig('hit', ti, dmg);
     if (crit) trig('crit', ti, dmg);
     reap(); flushSiphon();
@@ -1030,8 +1057,8 @@ function battle(run: Run, record: boolean, opts: FightOpts) {
   let summoned = 0;
   const join = (m: Foe) => {
     foes.push(m); S.push({ burn: 0, chill: 0, shock: 0, poison: 0, bleed: 0, wet: 0, oil: 0, mark: 0, confuse: 0, tracked: 0, frozen: 0, blind: 0, guard: 0 });
-    fg.push(0); turns.push(0); swiftCount.push(0);
-    weak.push({ atk: 0, def: 0, mag: 0, res: 0, spd: 0 }); orig.push({ atk: m.atk, def: m.def, mag: m.mag, res: m.res, spd: m.spd });
+    fg.push(0); turns.push(0); swiftCount.push(0); oilCount.push(0);
+    weak.push({ atk: 0, def: 0, mag: 0, spd: 0 }); orig.push({ atk: m.atk, def: m.def, mag: m.mag, spd: m.spd });
   };
   /** A boss calls a minion from its lair: a fresh foe joins the fight. */
   const summon = (f: Foe, i: number) => {
@@ -1039,7 +1066,7 @@ function battle(run: Run, record: boolean, opts: FightOpts) {
     const pool = [...MONSTER_LIST, ...MINION_LIST];
     const t = pool.find(m => m.name === names[summoned % Math.max(1, names.length)]) ?? pool.find(m => m.name === 'skeleton')!;
     const hp = Math.max(8, Math.round(f.maxHp * 0.12));
-    const m: Foe = { ch: t.ch, name: t.name, kind: t.name, hp, maxHp: hp, atk: Math.round(f.atk * 0.35), def: t.def, mag: Math.round(f.mag * 0.35), res: t.res, spd: n <= DAILY_ROOMS ? Math.min(t.spd, FOE_SPD_CAP) : t.spd, abil: t.abil.filter(a => a !== 'heal'), boss: false, art: t.art };
+    const m: Foe = { ch: t.ch, name: t.name, kind: t.name, hp, maxHp: hp, atk: Math.round(f.atk * 0.35), def: t.def, mag: Math.round(f.mag * 0.35), spd: n <= DAILY_ROOMS ? Math.min(t.spd, FOE_SPD_CAP) : t.spd, abil: t.abil.filter(a => a !== 'heal'), boss: false, art: t.art };
     summoned++;
     join(m);
     ev('status', `${cap(the(f))} summons ${/^[aeiou]/.test(m.name) ? 'an' : 'a'} ${m.name}!`, i, foes.length - 1, 0, true, 'buff');
@@ -1053,8 +1080,9 @@ function battle(run: Run, record: boolean, opts: FightOpts) {
       const d = harm(i, R.burn, 'dot'); ev('dot', `${cap(the(f))} burns for ${d}.`, i, i, d, true, 'burn');
       if (!sp('pyro')) R.burn = Math.floor(R.burn / 2);
     }
+    if (R.oil > 0) R.oil = Math.floor(R.oil / 2); // Oil fades like Burn
     if (R.poison > 0 && f.hp > 0) {
-      const d = harm(i, R.poison * (sp('venomblood') ? 2 : 1), 'dot'); ev('dot', `Poison eats at ${the(f)} for ${d}.`, i, i, d, true, 'poison');
+      const d = harm(i, R.poison * (sp('venomblood') ? 2 : 1), 'dot', 1); ev('dot', `Poison eats at ${the(f)} for ${d}.`, i, i, d, true, 'poison');
       if (sp('hydra')) heroHeal(Math.floor(d / 2), 'The hydra fang drinks.');
     }
     reap();
@@ -1091,14 +1119,27 @@ function battle(run: Run, record: boolean, opts: FightOpts) {
     const f = foes[i], R = S[i], t = turns[i];
     if (has(f, 'frenzy')) { const g = Math.max(1, Math.round(f.atk * 0.1)); f.atk += g; f.mag += f.mag ? g : 0; }
     if (has(f, 'zap') && t % 3 === 0) hex('shock', 2, f);
-    if (has(f, 'harden') && t % 4 === 0) { f.def += 2; f.res += 2; ev('status', `${cap(the(f))} hardens: +2 DEF and RES.`, i, i, 2, false, 'buff'); }
+    if (has(f, 'oiler')) { // oils its strongest ally (or itself) so your blows slip
+      let j = -1; foes.forEach((o, k) => { if (o.hp > 0 && k !== i && (j < 0 || o.hp > foes[j].hp)) j = k; }); if (j < 0) j = i;
+      if (!pend.has(j)) pend.set(j, { ...S[j] });
+      S[j].oil = Math.min(CAP.oil, S[j].oil + 2); flush(); oilYou(2);
+      ev('status', `${cap(the(f))} slicks ${j === i ? 'itself' : the(foes[j])} with oil, and you with it.`, i, j, 2, false, 'oil');
+    }
+    if (has(f, 'harden') && t % 4 === 0) { f.def += 3; ev('status', `${cap(the(f))} hardens: +3 DEF.`, i, i, 3, false, 'buff'); }
     if (has(f, 'cleanse') && t % 4 === 0 && (['burn', 'chill', 'shock', 'poison', 'bleed', 'wet', 'oil', 'mark'] as Status[]).some(k => R[k] > 0)) {
       (['burn', 'chill', 'shock', 'poison', 'bleed', 'wet', 'oil', 'mark'] as Status[]).forEach(k => { R[k] = 0; });
       ev('status', `${cap(the(f))} cleanses itself of every condition.`, i, i, 0, true, 'buff');
     }
     if (has(f, 'summon') && t % 5 === 0 && summoned < 3) { summon(f, i); return; }
     if (has(f, 'breath') && t % 4 === 0) { if (hurt(f, i, f.mag * 2.2, true, 'breathes fire on')) foeHex(f); sting(f); afterHit(); return; }
-    if (has(f, 'bolt') && t % 3 === 2) { const d = hurt(f, i, f.mag * 1.6, true, 'blasts'); if (d) foeHex(f); sting(f); if (d && has(f, 'drain')) f.hp = Math.min(f.maxHp, f.hp + Math.round(d * 0.5)); afterHit(); return; }
+    if (has(f, 'bolt') && t % 3 === 2) {
+      const sp = FOE_SPELLS[f.spell ?? 'bolt'];
+      const d = hurt(f, i, f.mag * sp.x, true, sp.verb);
+      if (sp.leaves && d > 0) { const [k, m] = sp.leaves; if (k === 'oil') { oilYou(m); if (!pend.has(i)) pend.set(i, { ...S[i] }); S[i].oil = Math.min(CAP.oil, S[i].oil + m); flush(); ev('status', `${cap(the(f))}'s ${sp.name} slicks you both with oil.`, i, -1, m, true, 'oil'); } else hex(k, m, `${cap(the(f))}'s ${sp.name}`); }
+      if (d) foeHex(f); sting(f);
+      if (d && (sp.heal || has(f, 'drain'))) f.hp = Math.min(f.maxHp, f.hp + Math.round(d * (sp.heal ?? 0.5)));
+      afterHit(); return;
+    }
     if (ward > 0) { ward--; ev('block', `Your ward blocks ${the(f)}'s blow.`, i, -1); trig('block', i); sting(f); return; }
     const ethereal = has(f, 'ethereal');
     // Foes go for the unarmoured first: while any ally stands, blows land on the weakest one
@@ -1111,7 +1152,7 @@ function battle(run: Run, record: boolean, opts: FightOpts) {
       allyNow = -1;
       return;
     }
-    if (!ethereal && !H.tracked && procs(s.evade, ++blows)) { ev('miss', `You evade ${the(f)}.`, i, -1); trig('evade', i); return; }
+    if (!ethereal && !H.tracked && procs(s.evade + Math.min(5, H.oil), ++blows)) { ev('miss', `You ${H.oil ? 'slip past' : 'evade'} ${the(f)}.`, i, -1); trig('evade', i); return; }
     let atk = ethereal ? f.mag : f.atk;
     if (has(f, 'enrage') && f.hp < f.maxHp * 0.5) atk *= 1.5;
     const d = hurt(f, i, atk, ethereal || has(f, 'arcane'), has(f, 'enrage') && f.hp < f.maxHp * 0.5 ? 'furiously hits' : 'hits');
@@ -1140,6 +1181,7 @@ function battle(run: Run, record: boolean, opts: FightOpts) {
     if (H.shock > 0 && poison > 0) { H.shock = 0; poison--; ev('react', 'Seizure! Poison and Shock lock you up: you lose your turn.', -1, -1, 0, true, 'react'); return; }
     if (H.shock > 0) { const d = 2 * H.shock; lose(d); H.shock--; ev('hit', `The shock jolts you for ${d}.`, -1, -1, d, true); afterHit(); if (hp <= 0) return; }
     if (H.chill > 0) H.chill--;
+    if (H.oil > 0) H.oil = Math.floor(H.oil / 2); // Oil fades like Burn
     act();
   };
 
@@ -1182,7 +1224,7 @@ function battle(run: Run, record: boolean, opts: FightOpts) {
       afterHit(); return Math.max(0, got);
     }
     if (mode === 'phys') {
-      if (!H.tracked && procs(s.evade, ++blows)) { ev('miss', `You evade ${the(o)}.`, 0, -1); trig('evade', 0); return 0; }
+      if (!H.tracked && procs(s.evade + Math.min(5, H.oil), ++blows)) { ev('miss', `You evade ${the(o)}.`, 0, -1); trig('evade', 0); return 0; }
       if (ward > 0) { ward--; ev('block', `Your ward blocks ${the(o)}'s blow.`, 0, -1); trig('block', 0); return 0; }
     }
     const before = hp;
