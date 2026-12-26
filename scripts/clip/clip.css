@@ -1,0 +1,72 @@
+/* How a replay is framed as a video: the arena large, the site's controls gone, a title above and the address below. */
+body > header, body > footer, #home, .ctl, #rlog .rl-head { display: none !important; }
+/* the faint embers behind the panels, and a wall painted under the wall: barely seen, but half the time each frame takes */
+body::after { display: none !important; }
+body { background: #1d1418 !important; }
+html, body { overflow: hidden !important; cursor: none; }
+body > main { position: fixed; inset: 0; max-width: none !important; min-height: 0 !important; margin: 0; }
+#screen { max-width: none !important; margin: 0 !important; align-content: start; }
+/* the room and kills show over fights; between them that line would give the score away */
+.arena:has(.inter) .a-top { visibility: hidden; }
+#screen #r-hud { margin-top: 0; }
+#rlog { border-width: 4px !important; }
+#rlog .rl-body { overflow: hidden !important; }
+.clip-top, .clip-foot { position: fixed; z-index: 30; font-family: var(--disp); text-align: center; }
+.clip-top .k { color: var(--gold); letter-spacing: 1px; }
+.clip-top .n { color: #fff; text-shadow: 3px 3px 0 #1d1418; white-space: nowrap; }
+.clip-top .n em { font-style: normal; color: #b8c4da; }
+.clip-foot { color: #e4edf9; text-shadow: 2px 2px 0 #1d1418; }
+.clip-foot b { font-weight: 400; color: var(--gold); }
+
+/* tall: 540 x 960, for Shorts and phones. Nothing that matters sits in the bottom strip: Shorts draws its own caption there. */
+body.tall > main { padding: 108px 16px 0 !important; }
+body.tall.replaying #playwrap { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+body.tall .a-top { font-size: 18px; }
+body.tall .clip-top { top: 24px; left: 16px; right: 16px; }
+body.tall .clip-top .k { font-size: 19px; }
+body.tall .clip-top .n { font-size: 32px; margin-top: 4px; }
+body.tall .clip-top .n em { font-size: 19px; }
+body.tall .clip-foot { bottom: 22px; left: 16px; right: 16px; font-size: 19px; }
+body.tall .stage { height: 390px; }
+body.tall #rlog { position: static; height: 110px; }
+body.tall #rlog .rl-body { padding-top: 4px; padding-bottom: 4px; }
+body.tall #rlog .rl-body { font-size: 19px; line-height: 1.25; }
+body.tall .hstats { font-size: 19px; }
+body.tall .hstats i { font-size: 13px; }
+body.tall .unit .spr { width: 116px; }
+body.tall .foe .spr { width: 96px; }
+body.tall .side.f.n5 .spr, body.tall .side.f.n6 .spr { width: 76px; }
+body.tall .foe.big .spr { width: 190px; }
+body.tall .unit.ally .spr { width: 70px; }
+body.tall .side.h .pet .spr { width: 44px; }
+body.tall .nm { font-size: 15px !important; }
+body.tall .pop { font-size: 30px; }
+body.tall .pop.big { font-size: 32px; }
+body.tall .banner { font-size: 46px; }
+body.tall .stage.inter { padding: 14px; }
+body.tall .stage.inter .picks { gap: 8px; }
+body.tall .stage.inter p:first-of-type { font-size: 22px; }
+body.tall .pick { width: 104px; padding: 6px 4px; align-content: start; }
+body.tall .pick img.px { width: 48px; height: 48px; }
+body.tall .pick span { font-size: 17px; line-height: 1; }
+/* a big haul: smaller cards, so three rows still fit the room */
+body.tall .picks:has(.pick:nth-child(9)) .pick { width: 88px; padding: 4px 2px; }
+body.tall .picks:has(.pick:nth-child(9)) .pick img.px { width: 34px; height: 34px; }
+
+/* wide: 1280 x 720, for YouTube and timelines: the run log sits beside the arena, as on the site */
+body.wide > main { padding: 84px 24px 0 !important; }
+body.wide.replaying #playwrap { grid-template-columns: minmax(0, 1fr) 340px; gap: 16px; }
+body.wide .clip-top { top: 18px; left: 24px; right: 24px; display: flex; align-items: baseline; justify-content: space-between; }
+body.wide .clip-top .k { font-size: 20px; order: 2; }
+body.wide .clip-top .n { font-size: 32px; }
+body.wide .clip-top .n em { font-size: 20px; }
+body.wide .clip-foot { bottom: 14px; left: 24px; right: 24px; font-size: 18px; }
+body.wide .stage { height: 370px; }
+body.wide #rlog { position: static; height: 578px; }
+body.wide #rlog .rl-body { font-size: 18px; line-height: 1.25; }
+body.wide .unit .spr { width: 124px; }
+body.wide .foe .spr { width: 106px; }
+body.wide .foe.big .spr { width: 200px; }
+
+/* the last screen: the score is the headline */
+.stage.inter:not(.visit) p.y { font: 400 40px var(--disp); }

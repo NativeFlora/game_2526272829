@@ -18,9 +18,9 @@ import { VsLink, VsState, VsPlayer, hostMatch, vsOnline } from './vsnet';
 import { kArena, kWall } from './kenney';
 import { homeScene, startWalkers } from './home';
 import { spellBeam, retaliate, spellRamp } from './fx';
-import { sfx as rawSfx, Sfx, unlock, setVolume, setMuted, setBattle, audioState, gridDelay, setGrid, mumble } from './audio';
+import { sfx as rawSfx, Sfx, startReel, renderReel, unlock, setVolume, setMuted, setBattle, audioState, gridDelay, setGrid, mumble } from './audio';
 /** Sound: in battle it lands on the music's beat grid; quiet while a battle is being skipped (bar the final beat). */
-const sfx = (k: Sfx) => { const b = mode === 'battle'; if (!(b && skip) || k === 'clear' || k === 'death') rawSfx(k, b && !skip); };
+const sfx = (k: Sfx) => { const b = mode === 'battle'; if (director && skip) return; if (!(b && skip) || k === 'clear' || k === 'death') rawSfx(k, b && !skip); };
 // Kenney Tiny Dungeon backdrops, painted once and handed to the stylesheet.
 // Not needed while the home field covers the page, so painted after the first frame (or on leaving home, if sooner).
 let backdrops = false;
@@ -383,6 +383,14 @@ let backTo: Mode = 'end';
 let lastAt = 0;
 let lastFinal = finalScore(run);
 let watching: Entry | null = null;
+/** Filming a replay (scripts/clip.ts, only in the page it builds): sets each part's speed; 0 cuts the part out. */
+type Part = 'shop' | 'meet' | 'fight' | 'reward';
+let director: ((part: Part, room: number) => number) | null = null;
+function cue(part: Part, room: number) {
+  if (!director) return;
+  const v = director(part, room);
+  if (v > 0) { speed = v; refreshCtl(); } else skip = true;
+}
 /** The leaderboard entry picked by tapping its name. */
 let picked: Entry | null = null;
 let view = { run, name };
@@ -974,7 +982,7 @@ function refreshCtl() { screen.querySelectorAll<HTMLElement>('[data-bact^="speed
 function setupArena(foes: Foe[], ev: Ev) {
   bFoes = [...foes]; hudBase = null;
   const duel = foes[0].kind.startsWith('hero:'), boss = foes[0].boss && !duel; // a vs opponent is hero-sized
-  const tag = duel ? `Round ${ev.room} of ${VS_ROUNDS}` : (watching ? 'Replay · ' : '') + (ev.room > DAILY_ROOMS ? `Room ${ev.room} · infinite` : `Room ${ev.room} of ${DAILY_ROOMS}`);
+  const tag = duel ? `Round ${ev.room} of ${VS_ROUNDS}` : (watching && !director ? 'Replay · ' : '') + (ev.room > DAILY_ROOMS ? `Room ${ev.room} · infinite` : `Room ${ev.room} of ${DAILY_ROOMS}`);
   screen.className = 'arena' + (boss ? ' bossfight' : '');
   screen.innerHTML = `
   <div class="a-top"><span class="a-tag">${h(tag)}</span>${duel ? '' : `<span class="a-kills">kills <b id="a-k">${shownKills}</b></span>`}</div>
@@ -1182,6 +1190,7 @@ function castGlow(sp?: string) { byId('u-1')?.style.setProperty('--cc', sp ? spe
 async function animate(my: number, events: Ev[], foes: Foe[]): Promise<boolean> {
   skip = false; gone = new Set(); screen.classList.toggle('paused', paused);
   if (speed > 2) { speed = 2; refreshCtl(); } // each fight starts at 2x at most
+  cue('fight', events[0].room);
   shownKills = view.run.kills - events.filter(e => e.kind === 'kill').length;
   const log: string[] = [];
   const show = (ev: Ev, f: Frame = {}) => { if (my === token) drawBattle(ev, f, log); };
@@ -1350,7 +1359,7 @@ async function watch(e: Entry) {
   const my = ++token;
   if (mode !== 'battle') backTo = mode === 'board' ? 'board' : 'end'; paused = false;
   speed = 1; watching = e; mode = 'battle'; rlOpen(true); render(); window.scrollTo(0, 0);
-  rlAdd(`${e.name} · ${CLASSES.find(c => c.id === e.cls)?.name ?? ''} · ${e.score.toLocaleString()} pts`, 'rh');
+  rlAdd(`${e.name} · ${CLASSES.find(c => c.id === e.cls)?.name ?? ''}${director ? '' : ` · ${e.score.toLocaleString()} pts`}`, 'rh'); // a clip keeps the score for the end
   const r = newRun(e.date || DATE, e.cls);
   view = { run: r, name: e.name };
   for (let i = 0; i < e.stages.length; i++) {
@@ -1360,7 +1369,7 @@ async function watch(e: Entry) {
       if (r.room === 0) [...e.stages[i].items, ...e.stages[i].skills].forEach(id => buy(r, id)); else { npcOf(r); (e.stages[i].npc ?? []).forEach(k => npcBuy(r, k)); }
       levels(); break;
     }
-    skip = false;
+    skip = false; cue(r.room === 0 ? 'shop' : 'meet', r.room + 1);
     let ok: boolean;
     if (r.room === 0) {
       const bought = [...e.stages[i].items, ...e.stages[i].skills];
@@ -1378,13 +1387,14 @@ async function watch(e: Entry) {
     const c = e.choices[i];
     const loot = c === 'loot' ? lootFor(r) : null;
     const what = c === 'purse' ? `Takes the purse: +${purse(r.room).gold} gold, +${purse(r.room).xp} xp` : c === 'heal' ? `Heals to full, with a barrier for the next fight` : `Skips the reward`;
-    skip = false;
+    skip = false; cue('reward', r.room);
     if (!(await visit(my, r, `Room ${r.room} cleared${loot ? ': takes the loot' : ''}`, loot ? [{ name: loot.name, src: spriteOf(loot), take: () => choose(r, c) }] : [], what, () => { if (!loot) choose(r, c); return []; }))) return;
   }
   const f = finalScore(r);
   skip = false;
-  interlude([[r.dead ? `${e.name} fell in room ${r.room + 1}.` : `${e.name} retired after room ${r.room}.`, r.dead ? 'r' : 'g'],
+  interlude([[director && !r.dead && r.room === DAILY_ROOMS ? `${e.name} beat ${r.day.bossName}!` : r.dead ? `${e.name} fell in room ${r.room + 1}.` : `${e.name} retired after room ${r.room}.`, r.dead ? 'r' : 'g'],
     [`Final score ${f.total.toLocaleString()}`, 'y']]);
+  if (director) screen.insertAdjacentHTML('beforeend', `<div class="hud" id="r-hud">${replayHud(r)}</div>`); // the winning build stays up beside the score
   // the replay stays on its last screen until you leave it
   const ctl = screen.querySelector('.ctl');
   if (ctl) ctl.innerHTML = '<button data-bact="again">Watch again</button><button data-bact="dl">Share replay</button><span class="sp"></span><button class="primary" data-bact="stop">Back</button>';
@@ -1737,6 +1747,21 @@ setTimeout(() => {
 
 // Opened from a short link (dunge.io/<code>): play that replay.
 setTimeout(() => { const code = openedCode(); if (code) openShared(code); }, 0);
+
+// The clip generator's handle on the page (scripts/clip.ts builds its own copy with __CLIP__ on; the site's build drops this).
+declare const __CLIP__: boolean;
+if (__CLIP__) {
+  (window as any).clip = {
+    /** Play a replay's decisions from start to end; resolves on its last screen. */
+    async play(o: any, plan: (part: Part, room: number) => number) {
+      const e = replayEntry(o); if (typeof e === 'string') throw new Error(e);
+      paintBackdrops(); await backdropsReady;
+      homeEl.hidden = true; homeEl.innerHTML = ''; document.body.classList.remove('at-home');
+      director = plan; startReel(); await watch(e);
+    },
+    sound: renderReel,
+  };
+}
 
 // ---------- input ----------
 /** The element whose click is being handled by act(), for actions that report back beside their button. */

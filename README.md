@@ -66,6 +66,23 @@ Menu > Vs. **Host a match** gets a 6-digit code; a friend enters it under **Chal
 
 `src/fx.ts` draws over the arena: each spell flies from the hero to its targets in its element's colours (`RAMP` in spellart.ts), shaped by its icon (jagged for lightning, a comet for fireballs, a thin lance for ice, a wave for water, a straight beam otherwise); area spells fan out to every foe. Reflected damage (thorns, Mirror Shield, Spiked Buckler, Martyr) flashes a thorn ring on the hero and snaps a red streak back at the attacker with a `↩` number. The sim tags events with `sp` (spell being cast) and `refl` for this; scores and replays are unchanged.
 
+## Clips
+
+`npm run clip` turns a replay into an mp4 with sound, by filming the site's own replay in headless Chromium.
+
+```
+npx playwright install chromium            # once; ffmpeg is needed too
+npm run clip -- top                        # yesterday's best daily run, re-simulated before it's trusted
+npm run clip -- top 2026-12-25 --infinite  # a day's best infinite-mode run
+npm run clip -- https://dunge.io/abc234 --shape wide --title "Build of the day"
+```
+
+- `--shape tall` (1080x1920, the default) or `wide` (1920x1080); `--seconds 60` is the length to aim for. Files land in `clips/`.
+- Pacing: the run is sped up to fit, up to 4x, with shopping and the last fight kept slower. If that isn't enough, rooms are cut from the front.
+- `scripts/clip/clock.js` replaces the page's clock, so frames never drop however slow the machine; `src/audio.ts` notes each effect's time and renders the soundtrack afterwards. `scripts/clip/clip.css` is the video's layout.
+- `src/main.ts` exposes the replay to the clip generator only in the page it builds itself (`__CLIP__`); the site's build leaves it out.
+- Names go through the same filter as the board (`src/names.ts`).
+
 ## Hosting (GitHub Pages)
 
 `.github/workflows/pages.yml` builds and deploys `dist/` on every push to `main`. One-time setup:

@@ -19,14 +19,18 @@ function boot() {
   const AC = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
   if (!AC) return null;
   ctx = new AC();
+  wire(ctx);
+  applyVol();
+  return ctx;
+}
+/** The mixer: music and effects through one compressor into the master volume. */
+function wire(ctx: BaseAudioContext) {
   master = ctx.createGain(); master.connect(ctx.destination);
   const comp = ctx.createDynamicsCompressor(); comp.threshold.value = -18; comp.ratio.value = 4; comp.connect(master);
   musicBus = ctx.createGain(); musicBus.gain.value = 0.32; musicBus.connect(comp);
   sfxBus = ctx.createGain(); sfxBus.gain.value = 0.75; sfxBus.connect(comp);
   noiseBuf = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
   const d = noiseBuf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
-  applyVol();
-  return ctx;
 }
 /** Phones and tablets get a mute button only: the device's own volume buttons do the rest. */
 const touch = (() => { try { return matchMedia('(hover: none) and (pointer: coarse)').matches; } catch { return false; } })();
@@ -70,6 +74,24 @@ function noise(out: AudioNode, t: number, dur: number, peak: number, type: Biqua
   env(g, t, a, peak, dur); s.connect(f); f.connect(g); g.connect(out); s.start(t, Math.random() * 0.5); s.stop(t + a + dur + 0.05);
 }
 
+// ---------- filming (scripts/clip.ts) ----------
+/** While a clip is filmed nothing plays: effects are noted with their time, then the soundtrack is rendered in one go. */
+let reel: [Sfx, number][] | null = null;
+let reelStart = 0;
+export function startReel() { reel = []; reelStart = performance.now(); origin = 0; }
+/** Seconds on the clock sounds are timed by, or null while there is no sound. */
+const clock = () => (reel ? (performance.now() - reelStart) / 1000 : ctx?.state === 'running' ? ctx.currentTime : null);
+/** The filmed run's soundtrack: battle music plus every noted effect, as stereo 16-bit samples. */
+export async function renderReel(seconds: number, rate = 48000): Promise<Int16Array> {
+  const off = new OfflineAudioContext(2, Math.ceil(seconds * rate), rate);
+  ctx = off as unknown as AudioContext; wire(off); battle = true;
+  for (let n = 0; n * BAR < seconds; n++) playBar(n * BAR, n);
+  for (const [k, t] of reel ?? []) if (t < seconds) playSfx(k, t);
+  const buf = await off.startRendering(), l = buf.getChannelData(0), r = buf.getChannelData(1), out = new Int16Array(l.length * 2);
+  for (let i = 0; i < l.length; i++) { out[i * 2] = Math.max(-1, Math.min(1, l[i])) * 32767; out[i * 2 + 1] = Math.max(-1, Math.min(1, r[i])) * 32767; }
+  return out;
+}
+
 // ---------- sound effects ----------
 export type Sfx = 'hit' | 'crit' | 'hurt' | 'spell' | 'react' | 'kill' | 'miss' | 'block' | 'heal' | 'shield' | 'gold' | 'status' | 'dot'
   | 'death' | 'clear' | 'room' | 'boss' | 'buy' | 'sell' | 'click' | 'tock' | 'level' | 'revive';
@@ -78,10 +100,14 @@ const GAP: Partial<Record<Sfx, number>> = { tock: 0.02, hit: 0.05, hurt: 0.05, d
 
 /** Play an effect. With onBeat, it lands on the next tick of the music's grid (see gridDelay). */
 export function sfx(k: Sfx, onBeat = false) {
-  if (!ctx || muted || ctx.state !== 'running') return;
-  const now = ctx.currentTime + 0.005, t = onBeat ? nextTick(now) : now, o = sfxBus;
+  const c = clock(); if (c === null || muted) return;
+  const now = c + 0.005, t = onBeat ? nextTick(now) : now;
   if (t - (lastAt[k] ?? -1) < (GAP[k] ?? 0.03)) return;
   lastAt[k] = t;
+  if (reel) reel.push([k, t]); else playSfx(k, t);
+}
+function playSfx(k: Sfx, t: number) {
+  const o = sfxBus;
   switch (k) {
     case 'hit': tone(o, t, 140, 52, 0.13, 0.55); noise(o, t, 0.06, 0.18, 'lowpass', 900, 300); break;
     case 'hurt': tone(o, t, 105, 40, 0.16, 0.5, 'triangle'); noise(o, t, 0.08, 0.14, 'lowpass', 600, 200); break;
@@ -126,8 +152,8 @@ const LEAD = 0.02;
  * then up to the next tick, minus a small lead so on-beat effects can be scheduled exactly on it.
  */
 export function gridDelay(ms: number): number {
-  if (!ctx || ctx.state !== 'running' || !started) return ms;
-  const now = ctx.currentTime, tick = nextTick(now + (ms / 1000) * 0.85 + LEAD);
+  const now = clock(); if (now === null || !(started || reel)) return ms;
+  const tick = nextTick(now + (ms / 1000) * 0.85 + LEAD);
   return Math.max(0, (tick - now - LEAD) * 1000);
 }
 
