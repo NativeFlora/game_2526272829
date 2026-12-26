@@ -18,10 +18,10 @@ import { SHARE_CODE } from '../src/board';
 import { buildPage, BOARD_API } from './page.mjs';
 
 const shape = { width: 540, height: 960, scale: 2 };
-const END_HOLD = 4;     // seconds on the final score
+const END_HOLD = 5.5;   // seconds on the finish screen
 const MAX_SPEED = 4;    // faster than this and hits stop reading as hits
 const MAX_LAST = 3;     // the last fight's own limit, until there is nothing left to cut
-type Clip = Decisions & { n: string };
+type Clip = Decisions & { n: string; tag?: string }; // tag: where it placed, for the finish screen
 interface Beat { part: 'shop' | 'meet' | 'fight' | 'reward'; room: number; at: number }
 
 const die = (msg: string): never => { console.error(msg); process.exit(1); };
@@ -43,7 +43,7 @@ async function getJson(path: string): Promise<any> {
 }
 /** The day's best run whose claimed score is real, ranked as the site ranks it: by daily score, or by total with --infinite. */
 async function topRun(date: string): Promise<Clip> {
-  let best: Clip | null = null, top = -1;
+  let best: Clip | null = null, top = -1, count = 0;
   for (const e of await getJson(`/runs?date=${date}`) ?? []) {
     try {
       if (e.date !== date || !Array.isArray(e.stages) || !Array.isArray(e.choices)) continue;
@@ -57,10 +57,12 @@ async function topRun(date: string): Promise<Clip> {
         if (typeof r === 'string') continue;
         c = { ...c, s: e.stages.slice(0, cut), ch: e.choices.slice(0, cut), x: 0 }; score = finalScore(r).total;
       }
+      count++;
       if (score > top) { top = score; best = c; }
     } catch { /* a malformed entry never makes a clip */ }
   }
-  return best ?? die(`No ${opt.infinite ? 'infinite ' : ''}runs on the board for ${date}.`);
+  if (best) return { ...best, tag: count > 1 ? `Best of ${count} runs` : 'Top run' };
+  return die(`No ${opt.infinite ? 'infinite ' : ''}runs on the board for ${date}.`);
 }
 async function pickRun(): Promise<Clip> {
   const [what, day] = positionals;
@@ -96,6 +98,10 @@ async function open(browser: Browser, run: Clip, speeds: number[]): Promise<Page
   await page.evaluate(({ run, speeds, name, cls, rows, cols }) => {
     const w = window as any, bar = document.createElement('div'), em = document.createElement('em');
     bar.className = 'clip-name'; bar.textContent = name; em.textContent = cls; bar.appendChild(em); document.body.appendChild(bar);
+    // long names shrink to fit; one that would get too small beside its class has the bar to itself
+    const fit = (room: number, max: number) => Math.min(max, Math.floor(room / (name.length * 0.95))), beside = fit(460 - cls.length * 18, 36);
+    if (beside < 24) em.remove();
+    bar.style.fontSize = `${beside < 24 ? fit(470, 36) : beside}px`; document.body.style.setProperty('--name', `${fit(450, 46)}px`);
     document.body.style.setProperty('--rows', String(rows)); document.body.style.setProperty('--cols', String(cols));
     w.beats = []; w.over = null;
     w.clip.play(run, (part: string, room: number) => { w.beats.push({ part, room, at: w.film.now() / 1000 }); return speeds[w.beats.length - 1] ?? 1; })

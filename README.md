@@ -77,7 +77,7 @@ npm run clip -- top 2026-12-25 --infinite  # a day's best infinite-mode run
 npm run clip -- https://dunge.io/abc234
 ```
 
-- Clips are vertical (1080x1920): the hero's name, the arena, and the build by name. `--seconds 60` is the length to aim for. Files land in `clips/`.
+- Clips are vertical (1080x1920): the hero's name, the arena, and the build by name. They end on a finish screen with the score and run stats. `--seconds 60` is the length to aim for. Files land in `clips/`.
 - Pacing: the run is sped up to fit, up to 4x, with shopping and the last fight kept slower. If that isn't enough, rooms are cut from the front.
 - `scripts/clip/clock.js` replaces the page's clock, so frames never drop however slow the machine; `src/audio.ts` notes each effect's time and renders the soundtrack afterwards. `scripts/clip/clip.css` is the video's layout.
 - `src/main.ts` exposes the replay to the clip generator only in the page it builds itself (`__CLIP__`); the site's build leaves it out.

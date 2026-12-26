@@ -1362,6 +1362,29 @@ async function visit(my: number, r: Run, title: string, picks: { name: string; s
   await sleep(1100);
   return my === token;
 }
+/** A clip's last screen: who it was, how it ended, the score counting up, and the build. */
+let clipTag = ''; // where the run placed, when it came off the board
+function clipFinish(e: Entry, r: Run, total: number) {
+  const won = !r.dead, date = new Date(r.day.date + 'T00:00:00Z').toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
+  const how = r.dead ? `Fell in room ${r.room + 1}` : r.room === DAILY_ROOMS ? `Beat ${r.day.bossName}!` : `Retired after room ${r.room}`;
+  const stat = (k: string, v: string | number) => `<div><span>${k}</span><b>${v}</b></div>`;
+  const build = [...r.owned.items, ...r.owned.skills].map(id => img(spriteOf(modById(id)), 'px')).join('');
+  document.body.classList.add('finished');
+  screen.className = 'arena';
+  screen.innerHTML = `<section class="fin ${won ? 'won' : 'lost'}">
+    <p class="f-tag">${h(clipTag || 'Daily run')}</p><p class="f-date">${h(date)}</p>
+    <img class="px f-hero" src="${heroImg()}" alt="">
+    <h1>${h(e.name)}</h1><p class="f-cls">${h(r.day.cls.name)}</p><p class="f-how">${h(how)}</p>
+    <div class="f-score"><span>Score</span><b id="f-n">0</b></div>
+    <div class="f-stats">${stat('Rooms', r.room <= DAILY_ROOMS ? `${r.room}/${DAILY_ROOMS}` : r.room)}${stat('Kills', r.kills)}${stat('Level', levelOf(r))}</div>
+    <div class="f-build">${build}</div>
+    <p class="f-cta">Play today at <b>dunge.io</b></p></section>`;
+  const n = byId('f-n')!, steps = 24;
+  for (let k = 1; k <= steps; k++) setTimeout(() => {
+    n.textContent = Math.round(total * (1 - (1 - k / steps) ** 3)).toLocaleString('en-US');
+    if (k === steps) { n.classList.add('done'); rawSfx('gold'); }
+  }, 500 + k * 45);
+}
 async function watch(e: Entry) {
   const my = ++token;
   if (mode !== 'battle') backTo = mode === 'board' ? 'board' : 'end'; paused = false;
@@ -1393,15 +1416,15 @@ async function watch(e: Entry) {
     if (r.dead) { if (e.choices[i] === 'rise' && rise(r)) { rlAdd(`${e.name} rises again!`, 'ry'); continue; } break; }
     const c = e.choices[i];
     const loot = c === 'loot' ? lootFor(r) : null;
-    const what = c === 'purse' ? `Takes the purse: +${purse(r.room).gold} gold, +${purse(r.room).xp} xp` : c === 'heal' ? `Heals to full, with a barrier for the next fight` : `Skips the reward`;
+    const what = c === 'purse' ? `Takes the purse: +${purse(r.room).gold} gold, +${purse(r.room).xp} xp` : c === 'heal' ? `Heals to full, with a barrier for the next fight` : c === 'all' ? 'Takes all three rewards' : `Skips the reward`;
     skip = false; cue('reward', r.room);
     if (!(await visit(my, r, `Room ${r.room} cleared${loot ? ': takes the loot' : ''}`, loot ? [{ name: loot.name, src: spriteOf(loot), take: () => choose(r, c) }] : [], what, () => { if (!loot) choose(r, c); return []; }))) return;
   }
   const f = finalScore(r);
   skip = false;
-  interlude([[director && !r.dead && r.room === DAILY_ROOMS ? `${e.name} beat ${r.day.bossName}!` : r.dead ? `${e.name} fell in room ${r.room + 1}.` : `${e.name} retired after room ${r.room}.`, r.dead ? 'r' : 'g'],
-    [`Final score ${f.total.toLocaleString()}`, 'y'], ...(director ? [['Play today at dunge.io', 'w'] as [string, string]] : [])]);
-  if (director) screen.insertAdjacentHTML('beforeend', `<div class="hud" id="r-hud">${replayHud(r)}</div>`); // the winning build stays up beside the score
+  if (director) { clipFinish(e, r, f.total); return; }
+  interlude([[r.dead ? `${e.name} fell in room ${r.room + 1}.` : `${e.name} retired after room ${r.room}.`, r.dead ? 'r' : 'g'],
+    [`Final score ${f.total.toLocaleString()}`, 'y']]);
   // the replay stays on its last screen until you leave it
   const ctl = screen.querySelector('.ctl');
   if (ctl) ctl.innerHTML = '<button data-bact="again">Watch again</button><button data-bact="dl">Share replay</button><span class="sp"></span><button class="primary" data-bact="stop">Back</button>';
@@ -1764,7 +1787,7 @@ if (__CLIP__) {
       const e = replayEntry(o); if (typeof e === 'string') throw new Error(e);
       paintBackdrops(); await backdropsReady;
       homeEl.hidden = true; homeEl.innerHTML = ''; document.body.classList.remove('at-home');
-      director = plan; startReel(); await watch(e);
+      clipTag = String(o.tag ?? ''); director = plan; startReel(); await watch(e);
     },
     sound: renderReel,
   };
