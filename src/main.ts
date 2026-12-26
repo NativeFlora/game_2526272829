@@ -982,13 +982,13 @@ function refreshCtl() { screen.querySelectorAll<HTMLElement>('[data-bact^="speed
 function setupArena(foes: Foe[], ev: Ev) {
   bFoes = [...foes]; hudBase = null;
   const duel = foes[0].kind.startsWith('hero:'), boss = foes[0].boss && !duel; // a vs opponent is hero-sized
-  const tag = duel ? `Round ${ev.room} of ${VS_ROUNDS}` : (watching && !director ? 'Replay · ' : '') + (ev.room > DAILY_ROOMS ? `Room ${ev.room} · infinite` : `Room ${ev.room} of ${DAILY_ROOMS}`);
+  const tag = duel ? `Round ${ev.room} of ${VS_ROUNDS}` : (watching ? 'Replay · ' : '') + (ev.room > DAILY_ROOMS ? `Room ${ev.room} · infinite` : `Room ${ev.room} of ${DAILY_ROOMS}`);
   screen.className = 'arena' + (boss ? ' bossfight' : '');
   screen.innerHTML = `
   <div class="a-top"><span class="a-tag">${h(tag)}</span>${duel ? '' : `<span class="a-kills">kills <b id="a-k">${shownKills}</b></span>`}</div>
   <div class="stage" id="a-stage" data-bact="pause"><div class="pausemark">❚❚ Paused</div>
     <div class="torch l"></div><div class="torch r"></div>
-    <div class="side h"><div class="unit" id="u-1"><img class="spr" src="${heroImg()}" alt=""><i class="shadow"></i></div><div class="allies" id="a-al"></div><div class="pets" id="a-pets">${petsOf(view.run).map(([id, src, nm]) => `<div class="pet" id="pet-${h(id.replace(':', '-'))}" data-tip="${h(nm)} (pet)"><img class="spr" src="${src}" alt=""></div>`).join('')}</div></div>
+    <div class="side h"><div class="unit" id="u-1"><img class="spr" src="${heroImg()}" alt=""><i class="shadow"></i>${director ? '<div class="nm"><div class="bar"><i id="a-hbar"></i></div></div>' : ''}</div><div class="allies" id="a-al"></div><div class="pets" id="a-pets">${petsOf(view.run).map(([id, src, nm]) => `<div class="pet" id="pet-${h(id.replace(':', '-'))}" data-tip="${h(nm)} (pet)"><img class="spr" src="${src}" alt=""></div>`).join('')}</div></div>
     <div class="side f n${foes.length}">${foes.map((fo, i) => `<div class="unit foe${boss ? ' big' : ''}${fo.elite ? ' elite' : ''}" id="u${i}">
       <div class="nm"><span>${h(fo.name)}</span><div class="bar"><i></i></div><div class="badges" id="bd${i}"></div></div><img class="spr${fo.kind.startsWith('hero:') ? ' champ' : ''}" src="${foeSprite(fo)}" alt=""><i class="shadow"></i></div>`).join('')}</div>
     <div class="banner" id="a-ban"></div>
@@ -1099,6 +1099,7 @@ function drawBattle(ev: Ev, f: Frame, log: string[]) {
     }
   }
   byId('a-hp')!.innerHTML = meter('HP', ev.hp, ev.maxHp, 'hp' + (ev.hp < ev.maxHp * 0.3 ? ' low' : ''));
+  { const b = byId('a-hbar'); if (b) b.style.width = `${Math.max(0, (ev.hp / Math.max(1, ev.maxHp)) * 100)}%`; }
   byId('a-mp')!.innerHTML = meter('MP', ev.mp, ev.maxMp, 'mp');
   const toks = (ev.hs ?? '').split(' ').filter(Boolean), isStat = (t: string) => /^(atk|def|mag|res|spd)[+-]/.test(t);
   byId('a-hs')!.innerHTML = heroBadgeHtml(toks.filter(t => !isStat(t)).join(' '));
@@ -1143,6 +1144,12 @@ function heroBadgeHtml(hs: string) {
 }
 /** Tiny icons of everything the hero carries: items, skills, spells. */
 function kitHtml(r: Run) {
+  if (director) { // a clip lists the build by name, the class ability first
+    const row = (src: string, name: string) => `<div class="clip-row">${img(src, 'px')}<span>${h(name)}</span></div>`;
+    const own = (ids: string[]) => ids.map(id => { const m = modById(id); return row(spriteOf(m), m.name); }).join('');
+    const boons = (r.owned.boons ?? []).filter(id => !/^lv\d+$/.test(id)).map(id => { const m = modById(id); return row(shapeSprite(boonIcon(m), id), m.name); }).join('');
+    return `<div class="kit">${row(classSprite(r.day.cls.id, r.day.cls.color), r.day.cls.ability)}${own(r.owned.items)}${own(r.owned.skills)}${boons}</div>`;
+  }
   const list = (ids: string[], cls: string) => ids.map(id => { const m = modById(id); return `<span class="kit-i ${cls}" data-id="${id}" data-tip="${h(modTip(m, { kit: true }))}">${img(spriteOf(m), 'px')}</span>`; }).join('');
   const skills = r.owned.skills.filter(id => !spellOf(id)), spells = r.owned.skills.filter(id => spellOf(id));
   // the class ability first, then every NPC boon (levels show in the LV badge instead)
@@ -1359,7 +1366,7 @@ async function watch(e: Entry) {
   const my = ++token;
   if (mode !== 'battle') backTo = mode === 'board' ? 'board' : 'end'; paused = false;
   speed = 1; watching = e; mode = 'battle'; rlOpen(true); render(); window.scrollTo(0, 0);
-  rlAdd(`${e.name} · ${CLASSES.find(c => c.id === e.cls)?.name ?? ''}${director ? '' : ` · ${e.score.toLocaleString()} pts`}`, 'rh'); // a clip keeps the score for the end
+  rlAdd(`${e.name} · ${CLASSES.find(c => c.id === e.cls)?.name ?? ''} · ${e.score.toLocaleString()} pts`, 'rh');
   const r = newRun(e.date || DATE, e.cls);
   view = { run: r, name: e.name };
   for (let i = 0; i < e.stages.length; i++) {
@@ -1393,7 +1400,7 @@ async function watch(e: Entry) {
   const f = finalScore(r);
   skip = false;
   interlude([[director && !r.dead && r.room === DAILY_ROOMS ? `${e.name} beat ${r.day.bossName}!` : r.dead ? `${e.name} fell in room ${r.room + 1}.` : `${e.name} retired after room ${r.room}.`, r.dead ? 'r' : 'g'],
-    [`Final score ${f.total.toLocaleString()}`, 'y']]);
+    [`Final score ${f.total.toLocaleString()}`, 'y'], ...(director ? [['Play today at dunge.io', 'w'] as [string, string]] : [])]);
   if (director) screen.insertAdjacentHTML('beforeend', `<div class="hud" id="r-hud">${replayHud(r)}</div>`); // the winning build stays up beside the score
   // the replay stays on its last screen until you leave it
   const ctl = screen.querySelector('.ctl');

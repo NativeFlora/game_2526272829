@@ -1,72 +1,56 @@
-/* How a replay is framed as a video: the arena large, the site's controls gone, a title above and the address below. */
-body > header, body > footer, #home, .ctl, #rlog .rl-head { display: none !important; }
+/* A replay framed as a vertical video, 540 x 960: the hero's name, the arena, and the build as a list. Everything else
+   on the site's replay screen is hidden. The bottom strip stays empty: Shorts draws its own caption there. */
+body > header, body > footer, #home, #rlog, .ctl, .a-top { display: none !important; }
+html, body { overflow: hidden !important; cursor: none; }
 /* the faint embers behind the panels, and a wall painted under the wall: barely seen, but half the time each frame takes */
 body::after { display: none !important; }
 body { background: #1d1418 !important; }
-html, body { overflow: hidden !important; cursor: none; }
-body > main { position: fixed; inset: 0; max-width: none !important; min-height: 0 !important; margin: 0; }
-#screen { max-width: none !important; margin: 0 !important; align-content: start; }
-/* the room and kills show over fights; between them that line would give the score away */
-.arena:has(.inter) .a-top { visibility: hidden; }
-#screen #r-hud { margin-top: 0; }
-#rlog { border-width: 4px !important; }
-#rlog .rl-body { overflow: hidden !important; }
-.clip-top, .clip-foot { position: fixed; z-index: 30; font-family: var(--disp); text-align: center; }
-.clip-top .k { color: var(--gold); letter-spacing: 1px; }
-.clip-top .n { color: #fff; text-shadow: 3px 3px 0 #1d1418; white-space: nowrap; }
-.clip-top .n em { font-style: normal; color: #b8c4da; }
-.clip-foot { color: #e4edf9; text-shadow: 2px 2px 0 #1d1418; }
-.clip-foot b { font-weight: 400; color: var(--gold); }
+body > main { position: fixed; inset: 0; max-width: none !important; min-height: 0 !important; margin: 0; padding: 114px 18px 0 !important; }
+body.replaying #playwrap { display: block; }
+#screen { max-width: none !important; margin: 0 !important; gap: 16px; }
 
-/* tall: 540 x 960, for Shorts and phones. Nothing that matters sits in the bottom strip: Shorts draws its own caption there. */
-body.tall > main { padding: 108px 16px 0 !important; }
-body.tall.replaying #playwrap { grid-template-columns: minmax(0, 1fr); gap: 12px; }
-body.tall .a-top { font-size: 18px; }
-body.tall .clip-top { top: 24px; left: 16px; right: 16px; }
-body.tall .clip-top .k { font-size: 19px; }
-body.tall .clip-top .n { font-size: 32px; margin-top: 4px; }
-body.tall .clip-top .n em { font-size: 19px; }
-body.tall .clip-foot { bottom: 22px; left: 16px; right: 16px; font-size: 19px; }
-body.tall .stage { height: 390px; }
-body.tall #rlog { position: static; height: 110px; }
-body.tall #rlog .rl-body { padding-top: 4px; padding-bottom: 4px; }
-body.tall #rlog .rl-body { font-size: 19px; line-height: 1.25; }
-body.tall .hstats { font-size: 19px; }
-body.tall .hstats i { font-size: 13px; }
-body.tall .unit .spr { width: 116px; }
-body.tall .foe .spr { width: 96px; }
-body.tall .side.f.n5 .spr, body.tall .side.f.n6 .spr { width: 76px; }
-body.tall .foe.big .spr { width: 190px; }
-body.tall .unit.ally .spr { width: 70px; }
-body.tall .side.h .pet .spr { width: 44px; }
-body.tall .nm { font-size: 15px !important; }
-body.tall .pop { font-size: 30px; }
-body.tall .pop.big { font-size: 32px; }
-body.tall .banner { font-size: 46px; }
-body.tall .stage.inter { padding: 14px; }
-body.tall .stage.inter .picks { gap: 8px; }
-body.tall .stage.inter p:first-of-type { font-size: 22px; }
-body.tall .pick { width: 104px; padding: 6px 4px; align-content: start; }
-body.tall .pick img.px { width: 48px; height: 48px; }
-body.tall .pick span { font-size: 17px; line-height: 1; }
-/* a big haul: smaller cards, so three rows still fit the room */
-body.tall .picks:has(.pick:nth-child(9)) .pick { width: 88px; padding: 4px 2px; }
-body.tall .picks:has(.pick:nth-child(9)) .pick img.px { width: 34px; height: 34px; }
+/* the name */
+.clip-name { position: fixed; z-index: 30; top: 24px; left: 18px; right: 18px; height: 74px; display: flex; align-items: center; justify-content: center; gap: 14px;
+  background: #1f1a2e; border: 5px solid #ff7f27; font: 400 36px/1 var(--disp); color: #ff9a4a; white-space: nowrap; }
+.clip-name em { font-style: normal; font-size: 20px; color: #e4edf9; }
 
-/* wide: 1280 x 720, for YouTube and timelines: the run log sits beside the arena, as on the site */
-body.wide > main { padding: 84px 24px 0 !important; }
-body.wide.replaying #playwrap { grid-template-columns: minmax(0, 1fr) 340px; gap: 16px; }
-body.wide .clip-top { top: 18px; left: 24px; right: 24px; display: flex; align-items: baseline; justify-content: space-between; }
-body.wide .clip-top .k { font-size: 20px; order: 2; }
-body.wide .clip-top .n { font-size: 32px; }
-body.wide .clip-top .n em { font-size: 20px; }
-body.wide .clip-foot { bottom: 14px; left: 24px; right: 24px; font-size: 18px; }
-body.wide .stage { height: 370px; }
-body.wide #rlog { position: static; height: 578px; }
-body.wide #rlog .rl-body { font-size: 18px; line-height: 1.25; }
-body.wide .unit .spr { width: 124px; }
-body.wide .foe .spr { width: 106px; }
-body.wide .foe.big .spr { width: 200px; }
+/* the arena: sprites and health bars; only a boss is named */
+.stage { height: 390px; border: 5px solid #b97a56 !important; box-shadow: none !important; }
+.unit .spr { width: 128px; }
+.foe .spr { width: 104px; }
+.side.f.n5 .spr, .side.f.n6 .spr { width: 82px; }
+.foe.big .spr { width: 200px; }
+.unit.ally .spr { width: 72px; }
+.side.h .pet .spr { width: 46px; }
+.stage .badges, .foe:not(.big) .nm span { display: none !important; }
+.nm { font-size: 18px !important; }
+.unit .nm .bar { width: 76px !important; height: 11px !important; }
+.foe.big .nm .bar { width: 170px !important; }
+#u-1 .nm { margin: 6px 0 0; }
+#u-1 .nm .bar { width: 100px !important; }
+#u-1 .nm .bar i { background: #43e1b3; }
+.pop { font-size: 32px; }
+.pop.big { font-size: 34px; }
+.banner { font-size: 48px; }
 
+/* shopping and strangers */
+.stage.inter { padding: 14px; }
+.stage.inter .picks { gap: 8px; }
+.stage.inter p:first-of-type { font-size: 22px; }
+.pick { width: 104px; padding: 6px 4px; align-content: start; }
+.pick img.px { width: 48px; height: 48px; }
+.pick span { font-size: 17px; line-height: 1; }
+.picks:has(.pick:nth-child(9)) .pick { width: 88px; padding: 4px 2px; }
+.picks:has(.pick:nth-child(9)) .pick img.px { width: 34px; height: 34px; }
 /* the last screen: the score is the headline */
 .stage.inter:not(.visit) p.y { font: 400 40px var(--disp); }
+.stage.inter:not(.visit) p.w { font: 400 20px var(--disp); }
+
+/* the build */
+.hud { display: block !important; height: 360px; margin: 0 !important; padding: 12px 14px !important; background: #1f1a2e !important; border: 5px solid #000 !important; box-shadow: none !important; }
+.hud > :not(.kit) { display: none !important; }
+.hud .kit { display: grid !important; height: 100%; padding: 0 !important; margin: 0 !important; border: 0 !important; background: none !important; box-shadow: none !important;
+  grid-template: repeat(var(--rows), minmax(0, 1fr)) / repeat(var(--cols), minmax(0, 1fr)); grid-auto-flow: column; gap: 0 12px; }
+.clip-row { display: flex; align-items: center; gap: 12px; font: 400 calc(30px - 4px * (var(--cols) - 1))/.9 var(--body); color: #f2e8d4; }
+.clip-row img.px { flex: none; width: auto; height: min(100% - 6px, 56px); aspect-ratio: 1; image-rendering: pixelated; }
+.hud.pulse { animation: none; }

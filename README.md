@@ -74,10 +74,10 @@ Menu > Vs. **Host a match** gets a 6-digit code; a friend enters it under **Chal
 npx playwright install chromium            # once; ffmpeg is needed too
 npm run clip -- top                        # yesterday's best daily run, re-simulated before it's trusted
 npm run clip -- top 2026-12-25 --infinite  # a day's best infinite-mode run
-npm run clip -- https://dunge.io/abc234 --shape wide --title "Build of the day"
+npm run clip -- https://dunge.io/abc234
 ```
 
-- `--shape tall` (1080x1920, the default) or `wide` (1920x1080); `--seconds 60` is the length to aim for. Files land in `clips/`.
+- Clips are vertical (1080x1920): the hero's name, the arena, and the build by name. `--seconds 60` is the length to aim for. Files land in `clips/`.
 - Pacing: the run is sped up to fit, up to 4x, with shopping and the last fight kept slower. If that isn't enough, rooms are cut from the front.
 - `scripts/clip/clock.js` replaces the page's clock, so frames never drop however slow the machine; `src/audio.ts` notes each effect's time and renders the soundtrack afterwards. `scripts/clip/clip.css` is the video's layout.
 - `src/main.ts` exposes the replay to the clip generator only in the page it builds itself (`__CLIP__`); the site's build leaves it out.
