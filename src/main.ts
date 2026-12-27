@@ -1198,6 +1198,7 @@ async function animate(my: number, events: Ev[], foes: Foe[]): Promise<boolean> 
   skip = false; gone = new Set(); screen.classList.toggle('paused', paused);
   if (speed > 2) { speed = 2; refreshCtl(); } // each fight starts at 2x at most
   cue('fight', events[0].room);
+  if (director) return summarise(my, events, foes);
   shownKills = view.run.kills - events.filter(e => e.kind === 'kill').length;
   const log: string[] = [];
   const show = (ev: Ev, f: Frame = {}) => { if (my === token) drawBattle(ev, f, log); };
@@ -1328,6 +1329,10 @@ function replayHud(r: Run) {
 }
 /** A shop or NPC visit in a replay: what they take pops up as icons with names, then each warps into the stat block. */
 async function visit(my: number, r: Run, title: string, picks: { name: string; src: string; take: () => void }[], none: string, after: () => string[]) {
+  if (director && !picks.length) { // a clip only stops for something taken
+    const got = after(); if (!got.length) return true;
+    after = () => got;
+  }
   screen.className = 'arena';
   screen.innerHTML = `<div class="a-top"><span class="a-tag">Replay · ${h(watching?.name ?? '')} · ${(watching?.score ?? 0).toLocaleString()} pts</span></div>
     <div class="stage inter visit" data-bact="pause"><div class="pausemark">❚❚ Paused</div><div class="torch l"></div><div class="torch r"></div>
@@ -1349,7 +1354,7 @@ async function visit(my: number, r: Run, title: string, picks: { name: string; s
       const tx = Math.min(b.right - 20, b.left + 24 + 30 * k); // each one lands in its own slot of the kit row
       c.style.transform = `translate(${tx - (a.left + a.width / 2)}px, ${b.top + b.height / 2 - (a.top + a.height / 2)}px) scale(.3)`;
       c.classList.add('warp'); sfx('buy');
-      await sleep(420); if (my !== token) return false;
+      await sleep(director ? 150 : 420); if (my !== token) return false;
     }
     picks[k].take(); land();
   }
@@ -1359,33 +1364,94 @@ async function visit(my: number, r: Run, title: string, picks: { name: string; s
   if (box) box.innerHTML = extra.map(t => `<p class="y">${h(t)}</p>`).join('');
   extra.forEach(t => rlAdd(t, 'ry'));
   if (extra.some(t => t.startsWith('Levels'))) sfx('level');
-  await sleep(1100);
+  await sleep(director ? (extra.length ? 700 : 350) : 1100);
   return my === token;
 }
-/** A clip's score card: who it was, how it ended, the score and the build. It opens the clip, whole from the first
- *  frame (that frame is the thumbnail), and closes it with the score counting up. */
+/** A clip's score card: who it was, how it ended, the score and the build. It opens the clip, whole from the
+ *  first frame (that frame is the thumbnail). */
 let clipTag = ''; // where the run placed, when it came off the board
-function clipCard(e: Entry, r: Run, total: number, opening: boolean) {
+function clipCard(e: Entry, r: Run, total: number) {
   const won = !r.dead, date = new Date(r.day.date + 'T00:00:00Z').toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
   const how = r.dead ? `Fell in room ${r.room + 1}` : r.room === DAILY_ROOMS ? `Beat ${r.day.bossName}!` : `Retired after room ${r.room}`;
   const stat = (k: string, v: string | number) => `<div><span>${k}</span><b>${v}</b></div>`;
   const build = [...r.owned.items, ...r.owned.skills].map(id => img(spriteOf(modById(id)), 'px')).join('');
   document.body.classList.add('finished');
   screen.className = 'arena';
-  screen.innerHTML = `<section class="fin ${opening ? 'open ' : ''}${won ? 'won' : 'lost'}">
+  screen.innerHTML = `<section class="fin ${won ? 'won' : 'lost'}">
     <p class="f-tag">${h(clipTag || 'Daily run')}</p><p class="f-date">${h(date)}</p>
     <img class="px f-hero" src="${heroImg()}" alt="">
     <h1>${h(e.name)}</h1><p class="f-cls">${h(r.day.cls.name)}</p><p class="f-how">${h(how)}</p>
-    <div class="f-score"><span>Score</span><b id="f-n">${opening ? total.toLocaleString('en-US') : 0}</b></div>
+    <div class="f-score"><span>Score</span><b>${total.toLocaleString('en-US')}</b></div>
     <div class="f-stats">${stat('Rooms', r.room <= DAILY_ROOMS ? `${r.room}/${DAILY_ROOMS}` : r.room)}${stat('Kills', r.kills)}${stat('Level', levelOf(r))}</div>
-    <div class="f-build">${build}</div>
-    <p class="f-cta">Play today at <b>dunge.io</b></p></section>`;
-  if (opening) { rawSfx('clear'); return; }
-  const n = byId('f-n')!, steps = 24;
-  for (let k = 1; k <= steps; k++) setTimeout(() => {
-    n.textContent = Math.round(total * (1 - (1 - k / steps) ** 3)).toLocaleString('en-US');
-    if (k === steps) { n.classList.add('done'); rawSfx('gold'); }
-  }, 500 + k * 45);
+    <div class="f-build">${build}</div></section>`;
+  rawSfx('clear');
+}
+/** A clip's last screen. */
+function clipOutro() {
+  const heroes = [view.run.day.cls, ...view.run.day.classes.filter(c => c.id !== view.run.cls)].slice(0, 3);
+  document.body.classList.add('finished');
+  screen.className = 'arena';
+  screen.innerHTML = `<section class="fin outro"><img class="px o-door" src="${document.querySelector<HTMLImageElement>('.logo-ic')!.src}" alt="">
+    <p class="o-play">Play now!</p><p class="o-at">at <b>dunge.io</b></p>
+    <div class="o-heroes">${heroes.map(c => `<img class="px" src="${classSprite(c.id, c.color)}" alt="">`).join('')}</div>
+    <p class="o-sub">A new dungeon every day</p></section>`;
+  rawSfx('level');
+}
+/** A clip's version of a room: the foes strike once, the hero strikes once, and the room's real result shows. Damage and
+ *  health are the whole fight's. Whoever lost the room is hit last. */
+async function summarise(my: number, events: Ev[], foes: Foe[]): Promise<boolean> {
+  gone = new Set();
+  const first = events[0], end = events.find(e => e.kind === 'clear' || e.kind === 'death') ?? events[events.length - 1], lost = end.kind === 'death';
+  const all = foes.map((_, i) => i), al = events.find(e => e.al)?.al;
+  let now: Ev = { ...first, al, foes: foes.map((_, i) => first.foes[i]) };
+  const show = (f: Frame = {}) => { if (my === token) drawBattle(now, f, []); };
+  const taken = events.reduce((n, e) => n + (e.target === -1 && e.ally === undefined && ['hit', 'crit', 'cast', 'dot'].includes(e.kind) ? e.amt : 0), 0);
+  // the hero's one blow is whatever did most of the work: a spell, or the weapon
+  const by = new Map<string, number>();
+  for (const e of events) if (e.actor === -1 && e.target !== -1 && ['hit', 'crit', 'cast', 'spell'].includes(e.kind)) by.set(e.sp ?? '', (by.get(e.sp ?? '') ?? 0) + e.amt * (e.kind === 'spell' ? foes.length : 1));
+  const sp = [...by].sort((a, b) => b[1] - a[1])[0]?.[0] ?? '';
+
+  const theirs = async () => {
+    now = { ...now, hp: Math.max(0, end.hp) };
+    sfx(taken ? 'hurt' : 'miss');
+    show({ aim: -1, flash: taken ? [-1] : [], pops: [{ i: -1, text: taken ? `-${taken}` : 'no damage', c: taken ? 'r' : 'c', big: true }] });
+    // every foe still standing lunges at once
+    const h = byId('u-1')?.getBoundingClientRect();
+    if (h) bFoes.map((_, i) => i).filter(i => !gone.has(i)).forEach(i => { const u = byId('u' + i), r = u?.getBoundingClientRect(); if (u && r) u.style.transform = `translate(${Math.round((h.right - r.left) * 0.55)}px, 0)`; });
+    await sleep(420); show(); await sleep(380);
+  };
+  const ours = async (trade = false) => { // trade: the same blow fells the hero, by spikes or poison
+    const pops = (): Pop[] => all.map(i => ({ i, n: Math.max(0, now.foes[i] - Math.max(0, end.foes[i])) })).filter(x => x.n).map(x => ({ i: x.i, text: `-${x.n}`, c: 'y', col: sp ? spellRamp(sp)[2] : undefined, big: true }));
+    const p = pops(); if (trade) p.push({ i: -1, text: `-${taken}`, c: 'r', big: true });
+    if (sp) { sfx('spell'); castGlow(sp); fxBeam(sp, all); show({ cast: true }); await sleep(200); }
+    now = { ...now, hp: trade ? 0 : now.hp, foes: all.map(i => Math.max(0, end.foes[i])) };
+    sfx('crit');
+    show({ lunge: sp ? undefined : -1, aim: sp ? undefined : 0, cast: !!sp, flash: trade ? [-1, ...all] : all, pops: p });
+    document.querySelectorAll('#a-pets .pet').forEach(x => x.classList.add('act')); // pets join in
+    await sleep(420); show(); await sleep(380);
+  };
+
+  setupArena(foes, first); sfx(foes[0].boss ? 'boss' : 'room');
+  show({ intro: true, banner: [foes[0].boss ? foes[0].name : `Room ${first.room}`, foes[0].boss ? 'bs' : 'y'] });
+  await sleep(700); show(); await sleep(300);
+  if (lost && end.foes.every(x => x <= 0)) { await ours(true); all.forEach(i => gone.add(i)); }
+  else if (lost) {
+    await ours();
+    // the ones that finished the hero: whoever is still up, summoned foes included
+    all.filter(i => end.foes[i] <= 0).forEach(i => gone.add(i));
+    const extra = events.flatMap(e => (e.add ? [e.add] : [])), up = extra.map((fo, k) => ({ fo, hp: end.foes[foes.length + k] ?? 0 })).filter(x => x.hp > 0);
+    up.forEach(x => addUnit(x.fo));
+    now = { ...now, foes: [...now.foes, ...up.map(x => x.hp)] };
+    if (gone.size || up.length) { show(); await sleep(350); }
+    await theirs();
+  } else { await theirs(); await ours(); }
+  if (my !== token) return false;
+  if (lost) { sfx('death'); show({ heroDead: true, banner: [`Fell in room ${first.room}`, 'r'] }); await sleep(1500); }
+  else {
+    sfx('kill'); all.forEach(i => gone.add(i)); show(); await sleep(200);
+    sfx('clear'); show({ banner: [foes[0].boss ? 'Boss slain!' : 'Cleared!', 'g'] }); await sleep(850);
+  }
+  return my === token;
 }
 async function watch(e: Entry) {
   const my = ++token;
@@ -1396,7 +1462,7 @@ async function watch(e: Entry) {
   view = { run: r, name: e.name };
   if (director) {
     const end = replay(r.day.date, e.cls, e.stages, e.choices, !e.dead);
-    if (typeof end !== 'string') { clipCard(e, end, e.score, true); await new Promise(ok => setTimeout(ok, 3000)); }
+    if (typeof end !== 'string') { clipCard(e, end, e.score); await new Promise(ok => setTimeout(ok, 3000)); }
     document.body.classList.remove('finished');
   }
   for (let i = 0; i < e.stages.length; i++) {
@@ -1429,7 +1495,7 @@ async function watch(e: Entry) {
   }
   const f = finalScore(r);
   skip = false;
-  if (director) { clipCard(e, r, f.total, false); return; }
+  if (director) { clipOutro(); return; }
   interlude([[r.dead ? `${e.name} fell in room ${r.room + 1}.` : `${e.name} retired after room ${r.room}.`, r.dead ? 'r' : 'g'],
     [`Final score ${f.total.toLocaleString()}`, 'y']]);
   // the replay stays on its last screen until you leave it

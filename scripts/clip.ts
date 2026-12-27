@@ -3,7 +3,7 @@
 //   npm run clip -- top 2026-12-25           that day's best run; --infinite ranks and shows infinite-mode runs
 //   npm run clip -- https://dunge.io/abc234  a shared replay, by link or code
 //   npm run clip -- <packed> --name Mossy    the packed form (src/replaycode.ts), which needs no server
-// Films 1080x1920. Options: --seconds 60 (length to aim for), --fps 30, --out clips/name.mp4. Needs ffmpeg, and Chromium once: npx playwright install chromium
+// Films 1080x1920. Options: --seconds 60 (the longest it may run), --fps 30, --out clips/name.mp4. Needs ffmpeg, and Chromium once: npx playwright install chromium
 import { spawn, spawnSync } from 'child_process';
 import { mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'fs';
 import { availableParallelism, tmpdir } from 'os';
@@ -18,9 +18,8 @@ import { SHARE_CODE } from '../src/board';
 import { buildPage, BOARD_API } from './page.mjs';
 
 const shape = { width: 540, height: 960, scale: 2 };
-const END_HOLD = 4;     // seconds on the closing score card
-const MAX_SPEED = 4;    // faster than this and hits stop reading as hits
-const MAX_LAST = 3;     // the last fight's own limit, until there is nothing left to cut
+const END_HOLD = 3;     // seconds on the closing screen
+const MAX_SPEED = 2;    // faster than this and a room is over before it's read
 type Clip = Decisions & { n: string; tag?: string }; // tag: where it placed, for the score card
 interface Beat { part: 'shop' | 'meet' | 'fight' | 'reward'; room: number; at: number }
 
@@ -123,30 +122,15 @@ async function rehearse(browser: Browser, run: Clip, speeds: number[]) {
 }
 
 // ---------- pacing ----------
-/** Speeds that bring the run to the length asked for. Shopping and the last fight stay slower than the rest, since the
- *  build and the ending are what people watch for. A run too long even at full speed loses its early rooms' scenes. */
+/** Speeds that keep the clip within `want` seconds. Rooms are already summaries, so most runs play at 1x; a long infinite
+ *  run is sped up, and then loses its early rooms. */
 function pace(beats: Beat[], over: number, want: number): number[] {
   const long = beats.map((b, i) => (beats[i + 1]?.at ?? over) - b.at);
-  const lastFight = beats.map(b => b.part).lastIndexOf('fight');
-  const at = (s: number, cut: number, last = Math.max(1, s / 2)) => beats.map((b, i) => {
-    if (b.part === 'shop') return Math.min(s, 1.5);
-    if (i === lastFight) return last;
-    if (i < cut) return 0;
-    return b.part === 'fight' ? s : Math.min(s, 2.5);
-  });
-  const total = (v: number[]) => v.reduce((t, s, i) => t + (s ? long[i] / s : 0), 0);
-  for (let s = 1; s <= MAX_SPEED; s += 0.05) if (total(at(s, 0)) <= want) return at(s, 0);
-  for (let l = MAX_SPEED / 2; l <= MAX_LAST; l += 0.05) if (total(at(MAX_SPEED, 0, l)) <= want) return at(MAX_SPEED, 0, l);
-  // cut whole rooms from the front, up to the room before the last fight
-  const starts = beats.map((b, i) => (b.part === 'meet' ? i : -1)).filter(i => i > 0 && i < lastFight);
-  let v = at(MAX_SPEED, 0, MAX_LAST);
-  for (const cut of starts) { v = at(MAX_SPEED, cut, MAX_LAST);
-    // a cut often frees more time than was needed: the rooms left take it back by slowing down
-    if (total(v) <= want) for (let s = 1; ; s += 0.05) { const w = at(Math.min(s, MAX_SPEED), cut, Math.max(1, Math.min(s, MAX_SPEED) * MAX_LAST / MAX_SPEED)); if (total(w) <= want || s >= MAX_SPEED) return w; }
-  }
-  const slow = total(v) - long[lastFight] / v[lastFight]; // still too long: the last fight itself has to hurry
-  v[lastFight] = Math.min(MAX_SPEED, Math.max(v[lastFight], long[lastFight] / Math.max(1, want - slow)));
-  return v;
+  const at = (s: number, cut: number) => beats.map((b, i) => (b.part === 'shop' ? Math.min(s, 1.5) : i < cut ? 0 : s));
+  const fits = (v: number[]) => v.reduce((t, s, i) => t + (s ? long[i] / s : 0), 0) <= want;
+  const cuts = [0, ...beats.map((b, i) => (b.part === 'meet' ? i : 0)).filter(i => i > 0)];
+  for (const cut of cuts) for (let s = 1; s <= MAX_SPEED; s += 0.05) if (fits(at(s, cut))) return at(s, cut);
+  return at(MAX_SPEED, cuts[cuts.length - 1]);
 }
 
 // ---------- filming ----------
@@ -199,7 +183,7 @@ async function main() {
     }
     const length = cut.over + END_HOLD, frames = Math.ceil(length * fps), gone = speeds.filter((s, i) => !s && real.beats[i].part === 'fight').length;
     console.log(`${run.n} the ${CLASSES.find(c => c.id === run.c)!.name}, ${run.d}, ${score.toLocaleString('en-US')} pts: ${real.over.toFixed(0)}s at 1x, clip ${length.toFixed(1)}s at up to ${Math.max(...speeds).toFixed(1)}x${gone ? `, first ${gone} rooms cut` : ''}`);
-    if (cut.over > want + 1) console.log(`(longer than --seconds ${seconds}: the last fight is long even at ${MAX_SPEED}x)`);
+    if (cut.over > want + 1) console.log(`(longer than --seconds ${seconds}: there is nothing left to cut)`);
 
     const cams = Math.max(1, Math.min(4, availableParallelism() - 1, Math.ceil(frames / 100))), files = Array.from({ length: cams }, (_, k) => join(tmp, `${k}.mp4`));
     while (browsers.length < cams) browsers.push(await launch());

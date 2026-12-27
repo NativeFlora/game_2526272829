@@ -31,7 +31,8 @@ body.replaying #playwrap { display: block; }
 #u-1 .nm .bar i { background: #43e1b3; }
 .pop { font-size: 32px; }
 .pop.big { font-size: 34px; }
-.banner { font-size: 48px; }
+.banner { font-size: 44px; white-space: nowrap; }
+.banner.bs { font-size: 32px; }
 
 /* shopping and strangers */
 .stage.inter { padding: 14px; }
@@ -42,12 +43,11 @@ body.replaying #playwrap { display: block; }
 .pick span { font-size: 17px; line-height: 1; }
 .picks:has(.pick:nth-child(9)) .pick { width: 88px; padding: 4px 2px; }
 .picks:has(.pick:nth-child(9)) .pick img.px { width: 34px; height: 34px; }
-/* the score card, first and last, takes the whole frame */
+/* the score card and the closing screen take the whole frame */
 body.finished .clip-name { display: none; }
 body.finished > main { padding: 24px 18px 0 !important; }
 .fin { height: 850px; display: flex; flex-direction: column; align-items: center; justify-content: space-evenly; padding: 18px 20px; text-align: center;
-  background: #1f1a2e; border: 5px solid #ff7f27; animation: finIn .35s ease-out backwards; }
-.fin.open { animation: none; }
+  background: #1f1a2e; border: 5px solid #ff7f27; }
 @keyframes finIn { from { opacity: 0; transform: translateY(24px); } }
 .fin p, .fin h1 { margin: 0; font-family: var(--disp); line-height: 1.05; }
 .fin .f-tag { font-size: 26px; color: #fee761; }
@@ -61,15 +61,22 @@ body.finished > main { padding: 24px 18px 0 !important; }
 .f-score { align-self: stretch; padding: 10px; background: #14101a; border: 5px solid #b97a56; }
 .f-score span, .f-stats span { display: block; font: 400 18px/1 var(--disp); color: #b8c4da; }
 .f-score b { display: block; font: 400 68px/1 var(--disp); color: #fee761; }
-.f-score b.done { animation: finPop .3s ease-out; }
-@keyframes finPop { 40% { transform: scale(1.12); } }
 .f-stats { align-self: stretch; display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
 .f-stats div { padding: 10px 4px; background: #14101a; border: 4px solid #000; }
 .f-stats b { display: block; margin-top: 4px; font: 400 32px/1 var(--disp); color: #fff; }
 .f-build { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
 .f-build img { width: 42px; height: 42px; image-rendering: pixelated; }
-.fin .f-cta { font-size: 24px; color: #e4edf9; }
-.fin .f-cta b { font-weight: 400; color: #ff9a4a; }
+
+/* the closing screen */
+.fin.outro { justify-content: center; gap: 30px; animation: finIn .35s ease-out backwards; }
+.outro .o-door { width: 192px; height: 192px; image-rendering: pixelated; }
+.outro .o-play { padding: 18px 26px; font-size: 58px; color: #3f2631; background: #feae34; box-shadow: inset 5px 5px 0 #fee761, inset -5px -5px 0 #bd6c4a, 6px 6px 0 #000; animation: oPulse .625s ease-in-out infinite alternate; }
+@keyframes oPulse { to { transform: scale(1.05); } }
+.outro .o-at { font-size: 34px; color: #e4edf9; }
+.outro .o-at b { font-weight: 400; font-size: 54px; color: #ff9a4a; }
+.outro .o-heroes { display: flex; gap: 22px; }
+.outro .o-heroes img { width: 96px; height: 96px; image-rendering: pixelated; }
+.outro .o-sub { font-size: 22px; color: #b8c4da; }
 
 /* the build */
 .hud { display: block !important; height: 360px; margin: 0 !important; padding: 12px 14px !important; background: #1f1a2e !important; border: 5px solid #000 !important; box-shadow: none !important; }
