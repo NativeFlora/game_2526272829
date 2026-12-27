@@ -1329,7 +1329,7 @@ function replayHud(r: Run) {
     <div class="hstats" id="a-st">${hudStats([])}</div>${kitHtml(r)}`;
 }
 /** A shop or NPC visit in a replay: what they take pops up as icons with names, then each warps into the stat block. */
-async function visit(my: number, r: Run, title: string, picks: { name: string; src: string; take: () => void }[], none: string, after: () => string[]) {
+async function visit(my: number, r: Run, title: string, picks: { name: string; src: string; take: () => void; give?: boolean }[], none: string, after: () => string[], keeper = '') {
   if (director && !picks.length) { // a clip only stops for something taken
     const got = after(); if (!got.length) return true;
     after = () => got;
@@ -1338,11 +1338,11 @@ async function visit(my: number, r: Run, title: string, picks: { name: string; s
   screen.innerHTML = `<div class="a-top"><span class="a-tag">Replay · ${h(watching?.name ?? '')} · ${(watching?.score ?? 0).toLocaleString()} pts</span></div>
     <div class="stage inter visit" data-bact="pause"><div class="pausemark">❚❚ Paused</div><div class="torch l"></div><div class="torch r"></div>
       <p class="b">${h(title)}</p>
-      ${picks.length ? `<div class="picks">${picks.map((p, i) => `<div class="pick" style="animation-delay:${Math.round(i * 160 / speed)}ms">${img(p.src, 'px')}<span>${h(p.name)}</span></div>`).join('')}</div>` : `<p class="w">${h(none)}</p>`}
-      <div class="after"></div>
+      ${picks.length ? `<div class="picks">${picks.map((p, i) => `<div class="pick" data-at="${Math.round(i * 160 / speed)}ms" style="animation-delay:${Math.round(i * 160 / speed)}ms">${img(p.src, 'px')}<span>${h(p.name)}</span></div>`).join('')}</div>` : `<p class="w">${h(none)}</p>`}
+      <div class="after"></div>${director ? `<img class="px shopper" src="${heroImg()}" alt="">${keeper ? `<img class="px keep" src="${keeper}" alt="">` : ''}` : ''}
     </div>
     <div class="hud" id="r-hud">${replayHud(r)}</div>${controls()}`;
-  refreshCtl();
+  refreshCtl(); if (director) clipOffer(picks.map(p => !!p.give));
   rlAdd(title, 'rb'); rlAdd(picks.length ? picks.map(p => p.name).join(', ') : none, 'rw');
   await sleep(700 + picks.length * 160); if (my !== token) return false;
   const hud = byId('r-hud');
@@ -1350,12 +1350,21 @@ async function visit(my: number, r: Run, title: string, picks: { name: string; s
   const land = () => { if (!hud) return; hud.innerHTML = replayHud(r); hud.classList.remove('pulse'); void hud.offsetWidth; hud.classList.add('pulse'); };
   for (let k = 0; k < picks.length; k++) {
     const c = cards[k];
+    if (director) { // a clip hands it over: the same time per item, but from one to the other
+      if (skip) { picks[k].take(); continue; }
+      const gold = r.gold, xp = r.xp, give = !!picks[k].give; // something sold goes the other way, and so does the money
+      picks[k].take(); sfx('buy'); clipHand(c, give ? '.keep' : '.shopper');
+      const paid = r.gold !== gold ? coinSprite() : r.xp !== xp ? starSprite() : '';
+      if (paid && keeper) clipPay(paid, give);
+      await sleep(150); if (my !== token) return false;
+      land(); continue;
+    }
     if (c && hud && !skip) {
       const a = c.getBoundingClientRect(), kit = hud.querySelector('.kit') ?? hud, b = kit.getBoundingClientRect();
       const tx = Math.min(b.right - 20, b.left + 24 + 30 * k); // each one lands in its own slot of the kit row
       c.style.transform = `translate(${tx - (a.left + a.width / 2)}px, ${b.top + b.height / 2 - (a.top + a.height / 2)}px) scale(.3)`;
       c.classList.add('warp'); sfx('buy');
-      await sleep(director ? 150 : 420); if (my !== token) return false;
+      await sleep(420); if (my !== token) return false;
     }
     picks[k].take(); land();
   }
@@ -1367,6 +1376,30 @@ async function visit(my: number, r: Run, title: string, picks: { name: string; s
   if (extra.some(t => t.startsWith('Levels'))) sfx('level');
   await sleep(director ? (extra.length ? 700 : 350) : 1100);
   return my === token;
+}
+/** Where one thing on a clip's stage is from another, middle to middle. */
+function clipWay(a: Element, b: Element): [number, number] {
+  const p = a.getBoundingClientRect(), q = b.getBoundingClientRect();
+  return [Math.round(q.left + q.width / 2 - p.left - p.width / 2), Math.round(q.top + q.height / 2 - p.top - p.height / 2)];
+}
+/** A clip's wares come out of the shopkeeper's hands, or the hero's if they are selling (loot comes up off the floor). */
+function clipOffer(gives: boolean[]) {
+  screen.querySelectorAll<HTMLElement>('.pick').forEach((c, k) => { const from = screen.querySelector(gives[k] ? '.shopper' : '.keep'); if (!from) return; c.style.animation = 'none'; const [x, y] = clipWay(c, from); c.style.animation = ''; c.style.animationDelay = c.dataset.at ?? ''; c.style.setProperty('--fx', `${x}px`); c.style.setProperty('--fy', `${y}px`); });
+}
+/** One of them flies in an arc to whoever gets it, who hops to catch it. */
+function clipHand(c: HTMLElement | undefined, to: '.shopper' | '.keep') {
+  const t = screen.querySelector<HTMLElement>(to) ?? screen.querySelector<HTMLElement>('.shopper'); if (!c || !t) return;
+  const [x, y] = clipWay(c, t), ms = 380 / speed;
+  c.animate([{ transform: 'none', opacity: 1 }, { transform: `translate(${x * 0.45}px, ${Math.min(0, y * 0.45) - 26}px) scale(.8)`, opacity: 1, offset: 0.45 }, { transform: `translate(${x}px, ${y}px) scale(.3)`, opacity: 1, offset: 0.95 }, { transform: `translate(${x}px, ${y}px) scale(.2)`, opacity: 0 }], { duration: ms, easing: 'ease-in', fill: 'forwards' });
+  t.animate([{ translate: '0 0' }, { translate: '0 -12px' }, { translate: '0 0' }], { duration: 200 / speed, delay: ms * 0.7 });
+}
+/** The other half of the trade, a coin or a star of experience, crosses back: from the hero, or to them for something sold. */
+function clipPay(src: string, back: boolean) {
+  const a = screen.querySelector(back ? '.keep' : '.shopper'), b = screen.querySelector(back ? '.shopper' : '.keep'), st = screen.querySelector('.stage'); if (!a || !b || !st) return;
+  const el = document.createElement('img'), ms = 380 / speed; el.src = src; el.className = 'px paid'; st.appendChild(el);
+  const [x, y] = clipWay(el, a), [x2, y2] = clipWay(el, b);
+  el.animate([{ transform: `translate(${x}px, ${y}px)` }, { transform: `translate(${(x + x2) / 2}px, ${y - 60}px)`, easing: 'ease-in' }, { transform: `translate(${x2}px, ${y2}px)` }], { duration: ms, easing: 'ease-out', fill: 'forwards' });
+  setTimeout(() => el.remove(), ms);
 }
 /** A clip's score card: who it was, how it ended, the score and the build. It opens the clip, whole from the
  *  first frame (that frame is the thumbnail). */
@@ -1556,12 +1589,12 @@ async function watch(e: Entry) {
     let ok: boolean;
     if (r.room === 0) {
       const bought = [...e.stages[i].items, ...e.stages[i].skills];
-      ok = await visit(my, r, i ? `${e.name} rises from the phylactery and goes shopping again` : `${e.name} the ${r.day.cls.name} goes shopping`, bought.map(id => { const m = modById(id); return { name: m.name, src: spriteOf(m), take: () => { buy(r, id); } }; }), 'Buys nothing', levels);
+      ok = await visit(my, r, i ? `${e.name} rises from the phylactery and goes shopping again` : `${e.name} the ${r.day.cls.name} goes shopping`, bought.map(id => { const m = modById(id); return { name: m.name, src: spriteOf(m), take: () => { buy(r, id); } }; }), 'Buys nothing', levels, kNpc('mumble', 'rogue', '#ffb84a'));
     } else {
       const npc = npcOf(r);
       const keys = e.stages[i].npc ?? [];
-      const picks = keys.map(k => { const o = r.offers.find(x => x.key === k); return { name: o?.name ?? k, src: o ? offerIcon(o) : starSprite(), take: () => { npcBuy(r, k); } }; });
-      ok = await visit(my, r, `Meets ${npc.name} the ${npc.role}`, picks, 'Walks on by', levels);
+      const picks = keys.map(k => { const o = r.offers.find(x => x.key === k); return { name: o?.name ?? k, src: o ? offerIcon(o) : starSprite(), take: () => { npcBuy(r, k); }, give: /^(pawn|sac|unlearn):/.test(k) }; });
+      ok = await visit(my, r, `Meets ${npc.name} the ${npc.role}`, picks, 'Walks on by', levels, kNpc(npc.id, npc.look[0], npc.look[1]));
     }
     if (!ok) return;
     const { events, foes } = fight(r);

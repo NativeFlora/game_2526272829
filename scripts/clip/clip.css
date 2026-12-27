@@ -58,15 +58,24 @@ body.replaying #playwrap { display: block; }
 .clip-spells img { width: 38px; height: 38px; image-rendering: pixelated; }
 @keyframes castIn { 0% { transform: translateY(22px) scale(.5); opacity: 0; } 14%, 86% { transform: none; opacity: 1; } 100% { opacity: 0; } }
 
-/* shopping and strangers */
-.stage.inter { padding: 14px; }
-.stage.inter .picks { gap: 8px; }
-.stage.inter p:first-of-type { font-size: 22px; }
-.pick { width: 104px; padding: 6px 4px; align-content: start; }
+/* shopping and strangers: the hero stands where they fight, the shopkeeper across from them, the wares between and above */
+.stage.inter { display: block !important; padding: 0 !important; overflow: hidden !important; }
+.stage.inter > p { position: absolute; z-index: 1; top: 10px; left: 50%; translate: -50% 0; width: max-content; max-width: 96%; font-size: 22px !important; }
+.stage.inter .picks { position: absolute; inset: 62px 8px 144px; max-width: none; gap: 6px; place-content: center; }
+.stage.inter .after { position: absolute; z-index: 6; left: 0; right: 0; bottom: 24px; display: grid; justify-content: center; }
+.stage.inter .after p { font-size: 22px; }
+.pick { width: 104px; padding: 6px 4px; align-content: start; animation: offerIn .32s cubic-bezier(.2, 1.3, .4, 1) backwards; }
+@keyframes offerIn { from { transform: translate(var(--fx, 0), var(--fy, 40px)) scale(.2); opacity: 0; } 25% { opacity: 1; } }
 .pick img.px { width: 48px; height: 48px; }
 .pick span { font-size: 17px; line-height: 1; }
-.picks:has(.pick:nth-child(9)) .pick { width: 88px; padding: 4px 2px; }
-.picks:has(.pick:nth-child(9)) .pick img.px { width: 34px; height: 34px; }
+.picks:has(.pick:nth-child(5)) .pick { width: 88px; padding: 4px 2px; }
+.picks:has(.pick:nth-child(5)) .pick img.px { width: 36px; height: 36px; }
+.picks:has(.pick:nth-child(11)) .pick { width: 74px; } .picks:has(.pick:nth-child(11)) .pick span { font-size: 14px; }
+.stage .shopper, .stage .keep { position: absolute; bottom: 64px; width: 128px !important; height: 128px !important; image-rendering: pixelated; filter: drop-shadow(0 6px 0 #0004); }
+.stage .shopper { left: 20px; }
+.stage .keep { right: 34px; }
+.stage:has(.pick:nth-child(6)) :is(.shopper, .keep) { bottom: 16px; } /* room for two rows of wares */
+.stage .paid { position: absolute; left: 50%; top: 50%; z-index: 7; width: 34px !important; height: 34px !important; image-rendering: pixelated; }
 /* the score card and the closing screen take the whole frame */
 body.finished .clip-name { display: none; }
 body.finished > main { padding: 24px 18px 0 !important; }
