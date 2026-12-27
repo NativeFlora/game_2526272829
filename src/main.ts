@@ -1397,6 +1397,22 @@ function clipOutro() {
     <p class="o-sub">A new dungeon every day</p></section>`;
   rawSfx('level');
 }
+/** A clip's damage number: one huge total over the side that took it. */
+function clipNum(side: 'h' | 'f', text: string, col: string) {
+  const st = byId('a-stage'); if (skip || !st) return;
+  const el = document.createElement('span'); el.className = `clip-num ${side}${text.length > 5 ? ' long' : ''}`; el.textContent = text; el.style.color = col;
+  st.appendChild(el); setTimeout(() => el.remove(), 1100 / speed);
+}
+/** The spells a clip's hero casts, by icon and name above their head: the strongest nearest the head, three at most. */
+function clipSpells(sps: string[]) {
+  const st = byId('a-stage'); if (skip || !st || !sps.length) return;
+  const el = document.createElement('div'); el.className = 'clip-spells';
+  el.innerHTML = sps.slice(0, 3).reverse().map(sp => {
+    const sk = SKILLS.find(s => spellOf(s.id) === sp);
+    return `<div style="--c:${spellRamp(sp)[2]}">${sk ? img(skillSprite(sk.id), 'px') : ''}<span>${h(SPELLS[sp as keyof typeof SPELLS].name)}</span></div>`;
+  }).join('');
+  st.appendChild(el); setTimeout(() => el.remove(), 1500 / speed);
+}
 /** A clip's version of a room: the foes strike once, the hero strikes once, and the room's real result shows. Damage and
  *  health are the whole fight's. Whoever lost the room is hit last. */
 async function summarise(my: number, events: Ev[], foes: Foe[]): Promise<boolean> {
@@ -1409,24 +1425,29 @@ async function summarise(my: number, events: Ev[], foes: Foe[]): Promise<boolean
   // the hero's one blow is whatever did most of the work: a spell, or the weapon
   const by = new Map<string, number>();
   for (const e of events) if (e.actor === -1 && e.target !== -1 && ['hit', 'crit', 'cast', 'spell'].includes(e.kind)) by.set(e.sp ?? '', (by.get(e.sp ?? '') ?? 0) + e.amt * (e.kind === 'spell' ? foes.length : 1));
-  const sp = [...by].sort((a, b) => b[1] - a[1])[0]?.[0] ?? '';
+  const ranked = [...by].sort((a, b) => b[1] - a[1]).map(x => x[0]), sp = ranked[0] ?? '';
+  // every spell cast in the fight, the ones that hurt first; then heals, wards and the like
+  const spells = [...new Set([...ranked, ...events.filter(e => e.actor === -1).map(e => e.sp ?? '')])].filter(x => x in SPELLS);
 
   const theirs = async () => {
     now = { ...now, hp: Math.max(0, end.hp) };
     sfx(taken ? 'hurt' : 'miss');
-    show({ aim: -1, flash: taken ? [-1] : [], pops: [{ i: -1, text: taken ? `-${taken}` : 'no damage', c: taken ? 'r' : 'c', big: true }] });
+    show({ aim: -1, flash: taken ? [-1] : [] }); clipNum('h', taken ? taken.toLocaleString('en-US') : 'Unhurt', taken ? '#ff5a5a' : '#75e3ff');
     // every foe still standing lunges at once
     const h = byId('u-1')?.getBoundingClientRect();
     if (h) bFoes.map((_, i) => i).filter(i => !gone.has(i)).forEach(i => { const u = byId('u' + i), r = u?.getBoundingClientRect(); if (u && r) u.style.transform = `translate(${Math.round((h.right - r.left) * 0.55)}px, 0)`; });
     await sleep(420); show(); await sleep(380);
   };
   const ours = async (trade = false) => { // trade: the same blow fells the hero, by spikes or poison
-    const pops = (): Pop[] => all.map(i => ({ i, n: Math.max(0, now.foes[i] - Math.max(0, end.foes[i])) })).filter(x => x.n).map(x => ({ i: x.i, text: `-${x.n}`, c: 'y', col: sp ? spellRamp(sp)[2] : undefined, big: true }));
-    const p = pops(); if (trade) p.push({ i: -1, text: `-${taken}`, c: 'r', big: true });
-    if (sp) { sfx('spell'); castGlow(sp); fxBeam(sp, all); show({ cast: true }); await sleep(200); }
+    const dealt = all.reduce((n, i) => n + Math.max(0, now.foes[i] - Math.max(0, end.foes[i])), 0);
+    if (spells.length) { // the cast comes first, long enough to read, then the blow
+      sfx('spell'); castGlow(spells[0]); clipSpells(spells); show({ cast: true }); await sleep(450);
+      if (ranked.includes(spells[0])) { fxBeam(spells[0], all); await sleep(200); }
+    }
     now = { ...now, hp: trade ? 0 : now.hp, foes: all.map(i => Math.max(0, end.foes[i])) };
     sfx('crit');
-    show({ lunge: sp ? undefined : -1, aim: sp ? undefined : 0, cast: !!sp, flash: trade ? [-1, ...all] : all, pops: p });
+    show({ lunge: sp ? undefined : -1, aim: sp ? undefined : 0, cast: !!sp, flash: trade ? [-1, ...all] : all });
+    clipNum('f', dealt.toLocaleString('en-US'), sp ? spellRamp(sp)[2] : '#fee761'); if (trade) clipNum('h', taken.toLocaleString('en-US'), '#ff5a5a');
     document.querySelectorAll('#a-pets .pet').forEach(x => x.classList.add('act')); // pets join in
     await sleep(420); show(); await sleep(380);
   };

@@ -3,6 +3,7 @@
 //   npm run clip -- top 2026-12-25           that day's best run; --infinite ranks and shows infinite-mode runs
 //   npm run clip -- https://dunge.io/abc234  a shared replay, by link or code
 //   npm run clip -- <packed> --name Mossy    the packed form (src/replaycode.ts), which needs no server
+// Beside each clip.mp4 it saves clip.txt: a title, then a description ending in a link that plays that very replay.
 // Films 1080x1920. Options: --seconds 60 (the longest it may run), --fps 30, --out clips/name.mp4. Needs ffmpeg, and Chromium once: npx playwright install chromium
 import { spawn, spawnSync } from 'child_process';
 import { mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'fs';
@@ -10,17 +11,17 @@ import { availableParallelism, tmpdir } from 'os';
 import { dirname, join } from 'path';
 import { parseArgs } from 'util';
 import { chromium, Browser, Page } from 'playwright';
-import { replay, finalScore, dailyCut, Run } from '../src/sim';
+import { replay, finalScore, dailyCut, modById, Run } from '../src/sim';
 import { CLASSES, DAILY_ROOMS } from '../src/data';
 import { cleanName } from '../src/names';
-import { unpackReplay, Decisions } from '../src/replaycode';
+import { packReplay, unpackReplay, Decisions } from '../src/replaycode';
 import { SHARE_CODE } from '../src/board';
 import { buildPage, BOARD_API } from './page.mjs';
 
 const shape = { width: 540, height: 960, scale: 2 };
 const END_HOLD = 3;     // seconds on the closing screen
 const MAX_SPEED = 2;    // faster than this and a room is over before it's read
-type Clip = Decisions & { n: string; tag?: string }; // tag: where it placed, for the score card
+type Clip = Decisions & { n: string; tag?: string; code?: string }; // tag: where it placed, for the score card; code: its short link, if it came from one
 interface Beat { part: 'shop' | 'meet' | 'fight' | 'reward'; room: number; at: number }
 
 const die = (msg: string): never => { console.error(msg); process.exit(1); };
@@ -73,9 +74,36 @@ async function pickRun(): Promise<Clip> {
   const last = what.replace(/[?#].*$/, '').split('/').filter(Boolean).pop() ?? '', code = (/[?&]r=(\w+)/.exec(what)?.[1] ?? last).toLowerCase();
   if (SHARE_CODE.test(code)) {
     const o = await getJson(`/r/${code}`) ?? die(`No shared replay has the code ${code}.`);
-    return { ...unpackReplay(o.r), n: o.n };
+    return { ...unpackReplay(o.r), n: o.n, code };
   }
   try { return { ...unpackReplay(what), n: opt.name ?? '' }; } catch { return die(`Not a replay: ${what}`); }
+}
+
+// ---------- its link ----------
+/** The run's short link, as the site's own Share button makes it: the packed replay is stored on the board's server (never
+ *  on the board), and the same run always gets the same link. Read back before it's trusted. Null, with a warning, if it can't be had. */
+async function replayLink(run: Clip): Promise<string | null> {
+  if (run.code) return `https://dunge.io/${run.code}`;
+  try {
+    const s = !run.x && run.s.length === run.ch.length ? [...run.s, { items: [], skills: [] }] : run.s; // stopped on a reward: it retires at the next stranger
+    const r = packReplay({ d: run.d, c: run.c, s, ch: run.ch, x: run.x });
+    const res = await fetch(`${BOARD_API}/r`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ run: { r, n: run.n } }) });
+    if (!res.ok) throw new Error(res.status === 429 ? 'too many links today' : `the board answered ${res.status}`);
+    const { code } = await res.json() as { code: string };
+    const back = SHARE_CODE.test(code) ? await (await fetch(`${BOARD_API}/r/${code}`)).json() as { r: string } : null;
+    if (back?.r !== r) throw new Error('the link came back as another run');
+    return `https://dunge.io/${code}`;
+  } catch (e: any) { console.error(`No replay link for this clip: ${e.cause?.message ?? e.message}`); return null; }
+}
+/** A post's title and description. */
+function post(run: Clip, end: Run, score: number, link: string | null): string {
+  const cls = CLASSES.find(c => c.id === run.c)!.name, pts = score.toLocaleString('en-US');
+  const date = new Date(run.d + 'T00:00:00Z').toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
+  const how = end.dead ? `fell in room ${end.room + 1}` : end.room === DAILY_ROOMS ? `beat ${end.day.bossName}` : `retired after room ${end.room}`;
+  const build = [...end.owned.items, ...end.owned.skills].map(id => modById(id).name).join(', ');
+  return [`${run.n} the ${cls}: ${pts} points | dunge.io, ${date}`, '',
+    `${run.n} the ${cls} ${how} and scored ${pts} points${run.tag ? ` (${run.tag.toLowerCase()} that day)` : ''}.`, ...(build ? [`Build: ${build}`] : []), '',
+    ...(link ? [`Watch the full replay: ${link}`] : []), 'Play today\'s dungeon: https://dunge.io', ''].join('\n');
 }
 
 // ---------- the page ----------
@@ -164,7 +192,7 @@ async function main() {
   const checked = replay(run.d, run.c, run.s, run.ch, !run.x);
   if (typeof checked === 'string') return die(`That replay doesn't check out (${checked}).`);
   built = checked;
-  const score = finalScore(checked).total;
+  const score = finalScore(checked).total, link = await replayLink(run);
   html = (await buildPage({ clip: true })).page;
 
   const proxy = process.env.HTTPS_PROXY ?? process.env.https_proxy;
@@ -212,6 +240,8 @@ async function main() {
     const size = spawnSync('ffprobe', ['-v', 'error', '-select_streams', 'v', '-show_entries', 'stream=width,height', '-of', 'csv=p=0:s=x', out]).stdout?.toString().trim();
     if (size && size !== `${shape.width * shape.scale}x${shape.height * shape.scale}`) die(`The clip came out at ${size}`);
     console.log(`${out}  ${size}, ${(frames / fps).toFixed(1)}s, ${(statSync(out).size / 1e6).toFixed(1)} MB`);
+    const words = out.replace(/(\.\w+)?$/, '.txt'); writeFileSync(words, post(run, checked, score, link));
+    console.log(`${words}  ${link ?? 'NO REPLAY LINK'}`);
   } finally {
     await Promise.all(browsers.map(b => b.close())); rmSync(tmp, { recursive: true, force: true });
   }
