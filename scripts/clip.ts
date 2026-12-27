@@ -150,11 +150,11 @@ async function rehearse(browser: Browser, run: Clip, speeds: number[]) {
 }
 
 // ---------- pacing ----------
-/** Speeds that keep the clip within `want` seconds. Rooms are already summaries, so most runs play at 1x; a long infinite
- *  run is sped up, and then loses its early rooms. */
+/** Speeds that keep the clip within `want` seconds. Fights are already cut to one exchange per foe, so most runs play at 1x
+ *  (the shopping a little faster); a long one is sped up, and then loses its early rooms. */
 function pace(beats: Beat[], over: number, want: number): number[] {
   const long = beats.map((b, i) => (beats[i + 1]?.at ?? over) - b.at);
-  const at = (s: number, cut: number) => beats.map((b, i) => (b.part === 'shop' ? Math.min(s, 1.5) : i < cut ? 0 : s));
+  const at = (s: number, cut: number) => beats.map((b, i) => (b.part === 'shop' ? 1.5 : i < cut ? 0 : s));
   const fits = (v: number[]) => v.reduce((t, s, i) => t + (s ? long[i] / s : 0), 0) <= want;
   const cuts = [0, ...beats.map((b, i) => (b.part === 'meet' ? i : 0)).filter(i => i > 0)];
   for (const cut of cuts) for (let s = 1; s <= MAX_SPEED; s += 0.05) if (fits(at(s, cut))) return at(s, cut);

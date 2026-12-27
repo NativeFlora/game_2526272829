@@ -16,6 +16,15 @@ body.replaying #playwrap { display: block; }
 
 /* the arena: sprites and health bars; only a boss is named */
 .stage { height: 390px; border: 5px solid #b97a56 !important; box-shadow: none !important; }
+/* a fight is seen through a camera: the frame stays put while the stage moves inside it */
+.clip-cam { position: relative; height: 390px; overflow: hidden; border: 5px solid #b97a56; background: #14101a; }
+.clip-cam .stage { height: 100%; border: 0 !important; transform-origin: 0 0; }
+.clip-cam .banner { inset: 30% 0 auto; }
+.clip-flash { position: absolute; inset: 0; z-index: 15; background: #fff; }
+.clip-cam::after { content: ''; position: absolute; inset: 0; z-index: 14; pointer-events: none; opacity: 0; transition: opacity .2s; }
+.clip-cam.danger::after { opacity: 1; box-shadow: inset 0 0 70px 14px #e0203c; animation: danger .5s ease-in-out infinite alternate; }
+.clip-cam.slow::after { opacity: 1; animation: none; background: linear-gradient(#0d0a12 13%, transparent 13% 87%, #0d0a12 87%); box-shadow: none; }
+@keyframes danger { from { opacity: .45; } }
 .unit .spr { width: 128px; }
 .foe .spr { width: 104px; }
 .side.f.n5 .spr, .side.f.n6 .spr { width: 82px; }
@@ -34,16 +43,17 @@ body.replaying #playwrap { display: block; }
 .banner { font-size: 44px; white-space: nowrap; }
 .banner.bs { font-size: 32px; }
 
-/* damage: one huge number a side */
-.clip-num { position: absolute; z-index: 20; top: 62px; font: 400 92px/1 var(--disp); letter-spacing: -4px; white-space: nowrap; pointer-events: none;
+/* damage: one huge number a side at a time */
+.clip-num { position: absolute; z-index: 20; top: 10px; font: 400 92px/1 var(--disp); letter-spacing: -4px; white-space: nowrap; pointer-events: none;
   text-shadow: 5px 0 0 #1d1418, -5px 0 0 #1d1418, 0 5px 0 #1d1418, 0 -5px 0 #1d1418, 5px 5px 0 #1d1418, -5px 5px 0 #1d1418, 5px -5px 0 #1d1418, -5px -5px 0 #1d1418, 0 11px 0 #1d1418;
   animation: numIn 1.1s ease-out forwards; }
 .clip-num.h { left: 16px; }
 .clip-num.f { right: 20px; }
+.clip-num.big { font-size: 116px; }
 .clip-num.long { font-size: 58px; }
 @keyframes numIn { 0% { transform: scale(.3); } 14% { transform: scale(1.25); } 26%, 80% { transform: none; opacity: 1; } 100% { transform: translateY(-14px); opacity: 0; } }
 /* spells: icon and name above the hero's head */
-.clip-spells { position: absolute; z-index: 19; left: 10px; bottom: 196px; display: grid; gap: 5px; justify-items: start; pointer-events: none; animation: castIn 1.5s ease-out forwards; }
+.clip-spells { position: absolute; z-index: 19; left: 10px; bottom: 178px; display: grid; gap: 5px; justify-items: start; pointer-events: none; animation: castIn 1.5s ease-out forwards; }
 .clip-spells div { display: flex; align-items: center; gap: 8px; padding: 3px 12px 3px 4px; background: #14101a; border: 3px solid var(--c); color: var(--c); font: 400 21px/1 var(--disp); white-space: nowrap; }
 .clip-spells img { width: 38px; height: 38px; image-rendering: pixelated; }
 @keyframes castIn { 0% { transform: translateY(22px) scale(.5); opacity: 0; } 14%, 86% { transform: none; opacity: 1; } 100% { opacity: 0; } }

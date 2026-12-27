@@ -78,7 +78,7 @@ npm run clip -- https://dunge.io/abc234
 ```
 
 - Clips are vertical (1080x1920): the hero's name, the arena, and the build by name. They open on a card with the score, run stats and build, and close on "Play now! at dunge.io". `--seconds 60` is the longest a clip may run; most are shorter. Files land in `clips/`.
-- Each room is a summary (`summarise` in `src/main.ts`): one blow from each side carrying the whole fight's damage, then the result. A run too long for `--seconds` is sped up to 2x, then loses rooms from the front.
+- Each fight plays as one exchange per foe (`src/exchanges.ts` cuts the real battle at every death; `cinematic` in `src/main.ts` stages it): the foe's blow with the health it cost, the blow that felled it, the healing. A boss takes three. The last blow of a room is in slow motion, and a hero down to a fifth of their health gets a close-up. A run too long for `--seconds` is sped up to 2x, then loses rooms from the front.
 - `scripts/clip/clock.js` replaces the page's clock, so frames never drop however slow the machine; `src/audio.ts` notes each effect's time and renders the soundtrack afterwards. `scripts/clip/clip.css` is the video's layout.
 - `src/main.ts` exposes the replay to the clip generator only in the page it builds itself (`__CLIP__`); the site's build leaves it out.
 - Beside each `.mp4` is a `.txt`: a title, then a description ending in a short link to that exact replay (made as the site's Share button makes it, `replayLink` in `scripts/clip.ts`).

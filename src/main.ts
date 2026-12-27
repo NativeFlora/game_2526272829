@@ -4,6 +4,7 @@ import {
   canRise, rise, stageOf, lifeStart, dailyCut,
   Run, Ev, Foe, Choice, Build, PvpResult, FOE_SPELLS, foeSpellFor, FoeSpell,
 } from './sim';
+import { exchanges } from './exchanges';
 import { utcDate } from './rng';
 import { badName, cleanName } from './names';
 import { synergy } from './synergy';
@@ -1198,7 +1199,7 @@ async function animate(my: number, events: Ev[], foes: Foe[]): Promise<boolean> 
   skip = false; gone = new Set(); screen.classList.toggle('paused', paused);
   if (speed > 2) { speed = 2; refreshCtl(); } // each fight starts at 2x at most
   cue('fight', events[0].room);
-  if (director) return summarise(my, events, foes);
+  if (director) return cinematic(my, events, foes);
   shownKills = view.run.kills - events.filter(e => e.kind === 'kill').length;
   const log: string[] = [];
   const show = (ev: Ev, f: Frame = {}) => { if (my === token) drawBattle(ev, f, log); };
@@ -1398,80 +1399,138 @@ function clipOutro() {
   rawSfx('level');
 }
 /** A clip's damage number: one huge total over the side that took it. */
-function clipNum(side: 'h' | 'f', text: string, col: string) {
-  const st = byId('a-stage'); if (skip || !st) return;
-  const el = document.createElement('span'); el.className = `clip-num ${side}${text.length > 5 ? ' long' : ''}`; el.textContent = text; el.style.color = col;
+function clipNum(side: 'h' | 'f', text: string, col: string, big = false) {
+  const st = byId('a-stage')?.parentElement; if (skip || !st) return;
+  const el = document.createElement('span'); el.className = `clip-num ${side}${text.length > 5 ? ' long' : big ? ' big' : ''}`; st.querySelectorAll(`.clip-num.${side}`).forEach(x => x.remove()); el.textContent = text; el.style.color = col;
   st.appendChild(el); setTimeout(() => el.remove(), 1100 / speed);
 }
-/** The spells a clip's hero casts, by icon and name above their head: the strongest nearest the head, three at most. */
+/** The spells a clip's hero casts, by icon and name above their head: the strongest nearest the head, two at most. */
 function clipSpells(sps: string[]) {
-  const st = byId('a-stage'); if (skip || !st || !sps.length) return;
+  const st = byId('a-stage')?.parentElement; st?.querySelector('.clip-spells')?.remove(); if (skip || !st || !sps.length) return;
   const el = document.createElement('div'); el.className = 'clip-spells';
-  el.innerHTML = sps.slice(0, 3).reverse().map(sp => {
+  el.innerHTML = sps.slice(0, 2).reverse().map(sp => {
     const sk = SKILLS.find(s => spellOf(s.id) === sp);
     return `<div style="--c:${spellRamp(sp)[2]}">${sk ? img(skillSprite(sk.id), 'px') : ''}<span>${h(SPELLS[sp as keyof typeof SPELLS].name)}</span></div>`;
   }).join('');
   st.appendChild(el); setTimeout(() => el.remove(), 1500 / speed);
 }
-/** A clip's version of a room: the foes strike once, the hero strikes once, and the room's real result shows. Damage and
- *  health are the whole fight's. Whoever lost the room is hit last. */
-async function summarise(my: number, events: Ev[], foes: Foe[]): Promise<boolean> {
-  gone = new Set();
-  const first = events[0], end = events.find(e => e.kind === 'clear' || e.kind === 'death') ?? events[events.length - 1], lost = end.kind === 'death';
-  const all = foes.map((_, i) => i), al = events.find(e => e.al)?.al;
-  let now: Ev = { ...first, al, foes: foes.map((_, i) => first.foes[i]) };
-  const show = (f: Frame = {}) => { if (my === token) drawBattle(now, f, []); };
-  const taken = events.reduce((n, e) => n + (e.target === -1 && e.ally === undefined && ['hit', 'crit', 'cast', 'dot'].includes(e.kind) ? e.amt : 0), 0);
-  // the hero's one blow is whatever did most of the work: a spell, or the weapon
-  const by = new Map<string, number>();
-  for (const e of events) if (e.actor === -1 && e.target !== -1 && ['hit', 'crit', 'cast', 'spell'].includes(e.kind)) by.set(e.sp ?? '', (by.get(e.sp ?? '') ?? 0) + e.amt * (e.kind === 'spell' ? foes.length : 1));
-  const ranked = [...by].sort((a, b) => b[1] - a[1]).map(x => x[0]), sp = ranked[0] ?? '';
-  // every spell cast in the fight, the ones that hurt first; then heals, wards and the like
-  const spells = [...new Set([...ranked, ...events.filter(e => e.actor === -1).map(e => e.sp ?? '')])].filter(x => x in SPELLS);
-
-  const theirs = async () => {
-    now = { ...now, hp: Math.max(0, end.hp) };
-    sfx(taken ? 'hurt' : 'miss');
-    show({ aim: -1, flash: taken ? [-1] : [] }); clipNum('h', taken ? taken.toLocaleString('en-US') : 'Unhurt', taken ? '#ff5a5a' : '#75e3ff');
-    // every foe still standing lunges at once
-    const h = byId('u-1')?.getBoundingClientRect();
-    if (h) bFoes.map((_, i) => i).filter(i => !gone.has(i)).forEach(i => { const u = byId('u' + i), r = u?.getBoundingClientRect(); if (u && r) u.style.transform = `translate(${Math.round((h.right - r.left) * 0.55)}px, 0)`; });
-    await sleep(420); show(); await sleep(380);
-  };
-  const ours = async (trade = false) => { // trade: the same blow fells the hero, by spikes or poison
-    const dealt = all.reduce((n, i) => n + Math.max(0, now.foes[i] - Math.max(0, end.foes[i])), 0);
-    if (spells.length) { // the cast comes first, long enough to read, then the blow
-      sfx('spell'); castGlow(spells[0]); clipSpells(spells); show({ cast: true }); await sleep(450);
-      if (ranked.includes(spells[0])) { fxBeam(spells[0], all); await sleep(200); }
-    }
-    now = { ...now, hp: trade ? 0 : now.hp, foes: all.map(i => Math.max(0, end.foes[i])) };
-    sfx('crit');
-    show({ lunge: sp ? undefined : -1, aim: sp ? undefined : 0, cast: !!sp, flash: trade ? [-1, ...all] : all });
-    clipNum('f', dealt.toLocaleString('en-US'), sp ? spellRamp(sp)[2] : '#fee761'); if (trade) clipNum('h', taken.toLocaleString('en-US'), '#ff5a5a');
-    document.querySelectorAll('#a-pets .pet').forEach(x => x.classList.add('act')); // pets join in
-    await sleep(420); show(); await sleep(380);
-  };
-
-  setupArena(foes, first); sfx(foes[0].boss ? 'boss' : 'room');
-  show({ intro: true, banner: [foes[0].boss ? foes[0].name : `Room ${first.room}`, foes[0].boss ? 'bs' : 'y'] });
-  await sleep(700); show(); await sleep(300);
-  if (lost && end.foes.every(x => x <= 0)) { await ours(true); all.forEach(i => gone.add(i)); }
-  else if (lost) {
-    await ours();
-    // the ones that finished the hero: whoever is still up, summoned foes included
-    all.filter(i => end.foes[i] <= 0).forEach(i => gone.add(i));
-    const extra = events.flatMap(e => (e.add ? [e.add] : [])), up = extra.map((fo, k) => ({ fo, hp: end.foes[foes.length + k] ?? 0 })).filter(x => x.hp > 0);
-    up.forEach(x => addUnit(x.fo));
-    now = { ...now, foes: [...now.foes, ...up.map(x => x.hp)] };
-    if (gone.size || up.length) { show(); await sleep(350); }
-    await theirs();
-  } else { await theirs(); await ours(); }
-  if (my !== token) return false;
-  if (lost) { sfx('death'); show({ heroDead: true, banner: [`Fell in room ${first.room}`, 'r'] }); await sleep(1500); }
-  else {
-    sfx('kill'); all.forEach(i => gone.add(i)); show(); await sleep(200);
-    sfx('clear'); show({ banner: [foes[0].boss ? 'Boss slain!' : 'Cleared!', 'g'] }); await sleep(850);
+// ---------- a clip's fights: one exchange per foe (src/exchanges.ts), staged with a moving camera ----------
+/** Move the clip's camera: close in on a unit, or back out to the whole room. The stage moves inside its own frame. */
+function clipCam(on: HTMLElement | null, zoom: number, ms: number) {
+  const st = byId('a-stage'), cam = st?.parentElement; if (skip || !st || !cam) return;
+  const s = st.getBoundingClientRect(), k = s.width / st.offsetWidth, w = cam.clientWidth, ht = cam.clientHeight;
+  let x = 0, y = 0;
+  if (on) {
+    const r = (on.querySelector('.spr') ?? on).getBoundingClientRect(), keep = (v: number, room: number) => Math.min(0, Math.max(room * (1 - zoom), v));
+    x = keep(w / 2 - ((r.left + r.width / 2 - s.left) / k) * zoom, w); y = keep(ht * 0.6 - ((r.top + r.height / 2 - s.top) / k) * zoom, ht);
   }
+  st.style.transition = `transform ${Math.round(ms / speed)}ms cubic-bezier(.2, .7, .3, 1)`;
+  st.style.transform = on ? `translate(${x}px, ${y}px) scale(${zoom})` : 'none';
+}
+/** The arena jolts, and at the heaviest blows whites out for a moment. */
+function clipJolt(px: number, flash = 0) {
+  const st = byId('a-stage'), cam = st?.parentElement; if (skip || !st || !cam) return;
+  st.animate([[0, 0], [-px, px / 2], [px, -px / 2], [-px / 2, -px / 3], [px / 3, px / 4], [0, 0]].map(([x, y]) => ({ translate: `${x}px ${y}px` })), { duration: 260 / speed });
+  if (!flash) return;
+  const el = document.createElement('i'); el.className = 'clip-flash'; cam.appendChild(el);
+  el.animate([{ opacity: flash }, { opacity: 0 }], { duration: 240 / speed, fill: 'forwards' }); setTimeout(() => el.remove(), 240 / speed);
+}
+/** Send a unit most of the way to another, measured from where they both stand. */
+function clipLeap(a: HTMLElement | null, t: HTMLElement | null, reach = 0.62) {
+  if (skip || !a || !t) return;
+  const st = byId('a-stage')!, k = st.getBoundingClientRect().width / st.offsetWidth, was = a.style.transform;
+  a.style.transition = 'none'; a.style.transform = 'none';
+  const ra = a.querySelector('.spr')!.getBoundingClientRect(), rt = t.querySelector('.spr')!.getBoundingClientRect();
+  a.style.transform = was; void a.offsetWidth; a.style.transition = '';
+  a.style.transform = `translate(${Math.round(((rt.left + rt.width / 2 - ra.left - ra.width / 2) / k) * reach)}px, ${Math.round(((rt.bottom - ra.bottom) / k) * reach)}px)`;
+}
+/** A clip's version of a fight: one exchange per foe, the last one of the room in slow motion. All the numbers are the real fight's. */
+async function cinematic(my: number, events: Ev[], foes: Foe[]): Promise<boolean> {
+  if (skip) return my === token; // a room cut for time
+  gone = new Set();
+  const acts = exchanges(events, foes), boss = foes[0].boss, first = events[0], max = first.maxHp, u = (i: number) => byId('u' + i);
+  let now: Ev = { ...first, foes: foes.map((_, i) => first.foes[i]) }, warned = false;
+  const show = (f: Frame = {}) => { if (my === token) drawBattle(now, f, []); };
+  const say = (text: string, col: string) => { byId('a-ban')!.textContent = text; byId('a-ban')!.className = `banner on ${col}`; };
+  const hush = () => { byId('a-ban')!.className = 'banner'; };
+  const bars = () => {
+    byId('a-hbar')!.style.width = `${Math.max(0, (now.hp / Math.max(1, max)) * 100)}%`;
+    bFoes.forEach((fo, i) => { const b = u(i)?.querySelector<HTMLElement>('.bar i'); if (b) b.style.width = `${Math.max(0, (now.foes[i] / fo.maxHp) * 100)}%`; });
+    byId('a-stage')!.parentElement!.classList.toggle('danger', now.hp > 0 && now.hp <= max * 0.3);
+  };
+  const slash = (t: HTMLElement | null) => { if (!t || skip) return; const sl = document.createElement('span'); sl.className = 'slash'; t.appendChild(sl); setTimeout(() => sl.remove(), 400 / speed); };
+  /** A foe is struck down: thrown off its feet, or for a boss, brought to its knees. */
+  const fell = (i: number, k: number) => {
+    gone.add(i); const s = u(i)?.querySelector<HTMLElement>('.spr'); if (!s || skip) return;
+    setTimeout(() => u(i)?.classList.remove('hit'), 160 / speed);
+    const big = foes[i]?.boss, ms = (big ? 900 : 420) / speed;
+    s.animate(big ? [{ transform: 'none', opacity: 1 }, { transform: 'translate(8px, 0) rotate(6deg)', opacity: 1, offset: 0.3 }, { transform: 'translate(30px, 50px) rotate(80deg)', opacity: 0 }]
+      : [{ transform: 'none', opacity: 1 }, { transform: `translate(${60 + k * 14}px, -70px) rotate(150deg)`, opacity: 1, offset: 0.5 }, { transform: `translate(${110 + k * 20}px, 20px) rotate(300deg)`, opacity: 0 }], { duration: ms, easing: 'ease-out', fill: 'forwards' });
+  };
+
+  setupArena(foes, first); sfx(boss ? 'boss' : 'room');
+  { const st = byId('a-stage')!, ban = byId('a-ban')!, cam = document.createElement('div'); cam.className = 'clip-cam'; st.replaceWith(cam); cam.append(st, ban); }
+  show({ intro: true, banner: [boss ? foes[0].name : `Room ${first.room}`, boss ? 'bs' : 'y'] }); bars();
+  if (boss) { await sleep(900); show(); clipCam(u(0), 1.35, 900); await sleep(900); clipCam(null, 1, 400); show(); await sleep(350); }
+  else { await sleep(500); show(); await sleep(300); }
+
+  for (const [n, x] of acts.entries()) {
+    if (my !== token) return false;
+    const last = n === acts.length - 1, finish = last && !x.lost, slow = finish ? (boss ? 2 : 1.5) : 1;
+    x.adds.forEach(fo => addUnit(fo)); now = { ...now, al: x.end.al, foes: [...now.foes, ...x.adds.map(f => f.maxHp)] };
+    if (x.adds.length) { show(); sfx('status'); await sleep(250); }
+    const hero = byId('u-1')!, prey = x.kills[0] ?? bFoes.findIndex((_, i) => !gone.has(i));
+
+    // their blow: the health it cost is all the hero lost before this foe fell
+    const theirs = async () => {
+      if (x.foe < 0 && !x.down) return;
+      const foe = x.foe >= 0 && !gone.has(x.foe) ? u(x.foe) : null, heavy = x.down >= max * 0.2 || x.lost;
+      if (heavy) { clipCam(hero, x.lost ? 1.6 : 1.3, 300); await sleep(x.lost ? 450 : 150); }
+      clipLeap(foe, hero, foe?.classList.contains('big') ? 0.4 : 0.7); await sleep(110);
+      const low = x.lost ? 0 : x.low; now = { ...now, hp: low }; bars();
+      if (x.down) { sfx(heavy ? 'crit' : 'hurt'); hero.classList.add('hit'); slash(hero); clipNum('h', `-${x.down.toLocaleString('en-US')}`, '#ff5a5a'); clipJolt(heavy ? 9 : 4, x.lost ? 0.8 : 0); }
+      else { sfx(x.parry === 'Dodged' ? 'miss' : 'block'); clipNum('h', x.parry, '#75e3ff'); if (x.parry === 'Dodged') hero.style.transform = 'translate(-26px, 0)'; }
+      await sleep(heavy ? 330 : 200);
+      if (x.lost) return;
+      if (x.revived) { clipCam(hero, 1.5, 200); hero.classList.add('dead'); sfx('death'); await sleep(600); show(); say('Gets back up!', 'y'); sfx('revive'); await sleep(650); hush(); }
+      else if (!warned && low > 0 && low <= max * 0.2) { // a close call
+        warned = true; show(); clipCam(hero, 1.5, 250); sfx('tock'); say(`${low} HP left!`, 'r'); await sleep(420); sfx('tock'); await sleep(420); hush();
+      }
+      show(); if (heavy || x.revived) clipCam(null, 1, 300); await sleep(heavy ? 200 : 80);
+    };
+    // the hero's side answers with the blow that decided it
+    const ours = async () => {
+      if (!x.by && !x.kills.length) return;
+      const targets = x.kills.length ? x.kills : [prey], spell = x.by === 'spell', ally = x.by === 'ally' ? byId('al' + x.ally) : null, col = spell ? spellRamp(x.sp)[2] : elCol(x.by === 'status' ? x.el : '') ?? '#fee761';
+      const who = ally ?? hero, frame = byId('a-stage')!.parentElement!;
+      if (finish) { frame.classList.add('slow'); clipCam(hero, boss ? 1.6 : 1.35, 350 * slow); }
+      if (x.spells.length) { sfx('spell'); castGlow(x.spells[0]); clipSpells(x.spells); hero.classList.add('cast'); await sleep(260 * slow); }
+      for (const [sp, all] of x.shots) if (sp !== x.sp) { castGlow(sp); fxBeam(sp, all ? bFoes.map((_, i) => i).filter(i => !gone.has(i)) : targets); sfx('spell'); await sleep(150); } // the others that hit it fly first
+      if (spell) { fxBeam(x.sp, targets); if (finish) clipCam(u(prey), boss ? 1.5 : 1.35, 260); await sleep(170); }
+      else if (x.by === 'thorns') { fxRefl(prey); await sleep(100); }
+      else if (x.by === 'pet') { drawPets(x.pet); await sleep(120); }
+      else if (x.by !== 'status') { // a step back, then the dash
+        who.style.transform = `translate(-${finish ? 34 : 18}px, 0)`; await sleep(110 * slow);
+        clipLeap(who, u(prey)); if (finish) clipCam(u(prey), boss ? 1.5 : 1.35, 200); await sleep(100);
+      }
+      now = { ...now, foes: x.end.foes.map((v, i) => (gone.has(i) ? 0 : Math.max(0, v))) }; bars();
+      sfx(finish || x.crit ? 'crit' : spell ? 'react' : 'hit'); if (finish) sfx('react');
+      targets.forEach(i => { u(i)?.classList.add('hit'); if (!spell) slash(u(i)); });
+      clipNum('f', x.dealt.toLocaleString('en-US'), col, finish); clipJolt(finish ? 12 : x.crit || spell ? 7 : 4, finish ? 0.85 : 0);
+      await sleep(finish ? 260 : 90); // the blow hangs for a moment before the foe gives way
+      if (x.kills.length) sfx('kill');
+      for (const [k, i] of x.kills.entries()) { fell(i, k); if (k < x.kills.length - 1) await sleep(90); }
+      if (x.up && !x.lost) { now = { ...now, hp: x.end.hp }; bars(); sfx('heal'); clipNum('h', `+${x.up.toLocaleString('en-US')}`, '#43e1b3'); }
+      await sleep(finish ? (boss ? 900 : 380) : x.up ? 330 : 200);
+      now = { ...now, hp: x.lost ? now.hp : x.end.hp }; hero.classList.remove('cast'); show(); bars();
+      if (finish) { frame.classList.remove('slow'); clipCam(null, 1, 350); }
+      await sleep(finish ? 150 : 70);
+    };
+    if (x.lost) { await ours(); await theirs(); } else { await theirs(); await ours(); }
+  }
+  if (my !== token) return false;
+  if (events.some(e => e.kind === 'death')) { sfx('death'); show({ heroDead: true, banner: [`Fell in room ${first.room}`, 'r'] }); clipCam(byId('u-1'), 1.25, 1200); await sleep(1500); }
+  else { sfx('clear'); show({ banner: [boss ? 'Boss slain!' : 'Cleared!', 'g'] }); await sleep(boss ? 1000 : 600); }
   return my === token;
 }
 async function watch(e: Entry) {
