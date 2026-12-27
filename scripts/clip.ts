@@ -18,10 +18,10 @@ import { SHARE_CODE } from '../src/board';
 import { buildPage, BOARD_API } from './page.mjs';
 
 const shape = { width: 540, height: 960, scale: 2 };
-const END_HOLD = 5.5;   // seconds on the finish screen
+const END_HOLD = 4;     // seconds on the closing score card
 const MAX_SPEED = 4;    // faster than this and hits stop reading as hits
 const MAX_LAST = 3;     // the last fight's own limit, until there is nothing left to cut
-type Clip = Decisions & { n: string; tag?: string }; // tag: where it placed, for the finish screen
+type Clip = Decisions & { n: string; tag?: string }; // tag: where it placed, for the score card
 interface Beat { part: 'shop' | 'meet' | 'fight' | 'reward'; room: number; at: number }
 
 const die = (msg: string): never => { console.error(msg); process.exit(1); };
@@ -140,7 +140,10 @@ function pace(beats: Beat[], over: number, want: number): number[] {
   // cut whole rooms from the front, up to the room before the last fight
   const starts = beats.map((b, i) => (b.part === 'meet' ? i : -1)).filter(i => i > 0 && i < lastFight);
   let v = at(MAX_SPEED, 0, MAX_LAST);
-  for (const cut of starts) { v = at(MAX_SPEED, cut, MAX_LAST); if (total(v) <= want) return v; }
+  for (const cut of starts) { v = at(MAX_SPEED, cut, MAX_LAST);
+    // a cut often frees more time than was needed: the rooms left take it back by slowing down
+    if (total(v) <= want) for (let s = 1; ; s += 0.05) { const w = at(Math.min(s, MAX_SPEED), cut, Math.max(1, Math.min(s, MAX_SPEED) * MAX_LAST / MAX_SPEED)); if (total(w) <= want || s >= MAX_SPEED) return w; }
+  }
   const slow = total(v) - long[lastFight] / v[lastFight]; // still too long: the last fight itself has to hurry
   v[lastFight] = Math.min(MAX_SPEED, Math.max(v[lastFight], long[lastFight] / Math.max(1, want - slow)));
   return v;
@@ -189,7 +192,8 @@ async function main() {
     const real = await rehearse(browsers[0], run, []), want = seconds - END_HOLD;
     let aim = want, speeds: number[] = [], cut = real;
     for (let k = 0; k < 4; k++) {
-      speeds = pace(real.beats, real.over, aim); cut = await rehearse(browsers[0], run, speeds);
+      speeds = pace(real.beats, real.over, aim - real.beats[0].at); // the opening card comes off the top
+      cut = await rehearse(browsers[0], run, speeds);
       if (cut.over <= want) break;
       aim *= want / cut.over * 0.99;
     }

@@ -42,11 +42,12 @@ body.replaying #playwrap { display: block; }
 .pick span { font-size: 17px; line-height: 1; }
 .picks:has(.pick:nth-child(9)) .pick { width: 88px; padding: 4px 2px; }
 .picks:has(.pick:nth-child(9)) .pick img.px { width: 34px; height: 34px; }
-/* the finish screen takes the whole frame */
+/* the score card, first and last, takes the whole frame */
 body.finished .clip-name { display: none; }
 body.finished > main { padding: 24px 18px 0 !important; }
 .fin { height: 850px; display: flex; flex-direction: column; align-items: center; justify-content: space-evenly; padding: 18px 20px; text-align: center;
   background: #1f1a2e; border: 5px solid #ff7f27; animation: finIn .35s ease-out backwards; }
+.fin.open { animation: none; }
 @keyframes finIn { from { opacity: 0; transform: translateY(24px); } }
 .fin p, .fin h1 { margin: 0; font-family: var(--disp); line-height: 1.05; }
 .fin .f-tag { font-size: 26px; color: #fee761; }

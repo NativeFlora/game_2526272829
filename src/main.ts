@@ -1362,23 +1362,25 @@ async function visit(my: number, r: Run, title: string, picks: { name: string; s
   await sleep(1100);
   return my === token;
 }
-/** A clip's last screen: who it was, how it ended, the score counting up, and the build. */
+/** A clip's score card: who it was, how it ended, the score and the build. It opens the clip, whole from the first
+ *  frame (that frame is the thumbnail), and closes it with the score counting up. */
 let clipTag = ''; // where the run placed, when it came off the board
-function clipFinish(e: Entry, r: Run, total: number) {
+function clipCard(e: Entry, r: Run, total: number, opening: boolean) {
   const won = !r.dead, date = new Date(r.day.date + 'T00:00:00Z').toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
   const how = r.dead ? `Fell in room ${r.room + 1}` : r.room === DAILY_ROOMS ? `Beat ${r.day.bossName}!` : `Retired after room ${r.room}`;
   const stat = (k: string, v: string | number) => `<div><span>${k}</span><b>${v}</b></div>`;
   const build = [...r.owned.items, ...r.owned.skills].map(id => img(spriteOf(modById(id)), 'px')).join('');
   document.body.classList.add('finished');
   screen.className = 'arena';
-  screen.innerHTML = `<section class="fin ${won ? 'won' : 'lost'}">
+  screen.innerHTML = `<section class="fin ${opening ? 'open ' : ''}${won ? 'won' : 'lost'}">
     <p class="f-tag">${h(clipTag || 'Daily run')}</p><p class="f-date">${h(date)}</p>
     <img class="px f-hero" src="${heroImg()}" alt="">
     <h1>${h(e.name)}</h1><p class="f-cls">${h(r.day.cls.name)}</p><p class="f-how">${h(how)}</p>
-    <div class="f-score"><span>Score</span><b id="f-n">0</b></div>
+    <div class="f-score"><span>Score</span><b id="f-n">${opening ? total.toLocaleString('en-US') : 0}</b></div>
     <div class="f-stats">${stat('Rooms', r.room <= DAILY_ROOMS ? `${r.room}/${DAILY_ROOMS}` : r.room)}${stat('Kills', r.kills)}${stat('Level', levelOf(r))}</div>
     <div class="f-build">${build}</div>
     <p class="f-cta">Play today at <b>dunge.io</b></p></section>`;
+  if (opening) { rawSfx('clear'); return; }
   const n = byId('f-n')!, steps = 24;
   for (let k = 1; k <= steps; k++) setTimeout(() => {
     n.textContent = Math.round(total * (1 - (1 - k / steps) ** 3)).toLocaleString('en-US');
@@ -1392,6 +1394,11 @@ async function watch(e: Entry) {
   rlAdd(`${e.name} · ${CLASSES.find(c => c.id === e.cls)?.name ?? ''} · ${e.score.toLocaleString()} pts`, 'rh');
   const r = newRun(e.date || DATE, e.cls);
   view = { run: r, name: e.name };
+  if (director) {
+    const end = replay(r.day.date, e.cls, e.stages, e.choices, !e.dead);
+    if (typeof end !== 'string') { clipCard(e, end, e.score, true); await new Promise(ok => setTimeout(ok, 3000)); }
+    document.body.classList.remove('finished');
+  }
   for (let i = 0; i < e.stages.length; i++) {
     const lv = e.stages[i].lv ?? 0;
     const levels = () => { for (let k = 0; k < lv; k++) levelUp(r); return lv ? [`Levels up to ${levelOf(r)}!`] : []; };
@@ -1422,7 +1429,7 @@ async function watch(e: Entry) {
   }
   const f = finalScore(r);
   skip = false;
-  if (director) { clipFinish(e, r, f.total); return; }
+  if (director) { clipCard(e, r, f.total, false); return; }
   interlude([[r.dead ? `${e.name} fell in room ${r.room + 1}.` : `${e.name} retired after room ${r.room}.`, r.dead ? 'r' : 'g'],
     [`Final score ${f.total.toLocaleString()}`, 'y']]);
   // the replay stays on its last screen until you leave it
