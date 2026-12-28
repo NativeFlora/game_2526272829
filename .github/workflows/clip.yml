@@ -1,0 +1,63 @@
+name: Daily YouTube clip
+
+# Films yesterday's best run once its board has closed (00:00 UTC) and uploads it. Runs from the default branch only.
+on:
+  schedule:
+    - cron: '17 0 * * *'
+  workflow_dispatch:
+    inputs:
+      run:
+        description: 'A replay link or code, or a date (YYYY-MM-DD). Empty: yesterday''s best run'
+        default: ''
+      upload:
+        description: 'Upload it to YouTube (off: only keep the video on this page)'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: clip
+
+jobs:
+  clip:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg && npx playwright install --with-deps chromium
+      - id: clip
+        env:
+          RUN: ${{ inputs.run }}
+        run: |
+          case "$RUN" in
+            '') set -- top ;;
+            ????-??-??) set -- top "$RUN" ;;
+            *) set -- "$RUN" ;;
+          esac
+          code=0; npm run clip -- "$@" --out clips/clip.mp4 || code=$?
+          if [ "$code" = 3 ]; then echo '::notice::Nobody played that day, so there is no clip'; exit 0; fi
+          [ "$code" = 0 ] || exit "$code"
+          echo 'made=true' >> "$GITHUB_OUTPUT"
+          cat clips/clip.txt >> "$GITHUB_STEP_SUMMARY"
+      - if: steps.clip.outputs.made == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: clip
+          path: clips/
+          retention-days: 14
+      - if: steps.clip.outputs.made == 'true' && (github.event_name == 'schedule' || inputs.upload)
+        env:
+          YT_CLIENT_ID: ${{ secrets.YT_CLIENT_ID }}
+          YT_CLIENT_SECRET: ${{ secrets.YT_CLIENT_SECRET }}
+          YT_REFRESH_TOKEN: ${{ secrets.YT_REFRESH_TOKEN }}
+          PRIVACY: ${{ vars.YT_PRIVACY || 'private' }} # set the repository variable YT_PRIVACY to public to go live
+        run: |
+          if [ -z "$YT_REFRESH_TOKEN" ]; then echo '::notice::YT_REFRESH_TOKEN not set, skipping the upload'; exit 0; fi
+          npm run upload -- clips/clip.mp4 --privacy "$PRIVACY"
