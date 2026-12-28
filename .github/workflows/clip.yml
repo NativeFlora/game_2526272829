@@ -4,7 +4,7 @@ name: Daily YouTube clip
 on:
   push: # temporary: a real test before this reaches main
     branches: [claude/project-thread-191xhs]
-    paths: ['.github/workflows/clip.yml']
+    paths: ['.github/workflows/clip.yml', 'scripts/clip.ts']
   schedule:
     - cron: '17 0 * * *'
   workflow_dispatch:

@@ -236,7 +236,7 @@ async function main() {
     // -14 LUFS is the loudness YouTube and X play at
     await ffmpeg(['-f', 'concat', '-safe', '0', '-i', join(tmp, 'list.txt'), '-f', 's16le', '-ar', '48000', '-ac', '2', '-i', join(tmp, 'sound.pcm'), '-map', '0:v', '-map', '1:a',
       '-c:v', 'copy', '-af', `loudnorm=I=-14:TP=-1.5:LRA=11,afade=t=out:st=${(frames / fps - 0.25).toFixed(2)}:d=0.25`, '-ar', '48000', '-c:a', 'aac', '-b:a', '160k', '-movflags', '+faststart', out]).done;
-    const size = spawnSync('ffprobe', ['-v', 'error', '-select_streams', 'v', '-show_entries', 'stream=width,height', '-of', 'csv=p=0:s=x', out]).stdout?.toString().trim();
+    const size = spawnSync('ffprobe', ['-v', 'error', '-select_streams', 'v', '-show_entries', 'stream=width,height', '-of', 'csv=p=0:s=x', out]).stdout?.toString().match(/\d+x\d+/)?.[0]; // some versions end the line with another x
     if (size && size !== `${shape.width * shape.scale}x${shape.height * shape.scale}`) die(`The clip came out at ${size}`);
     console.log(`${out}  ${size}, ${(frames / fps).toFixed(1)}s, ${(statSync(out).size / 1e6).toFixed(1)} MB`);
     const words = out.replace(/(\.\w+)?$/, '.txt'); writeFileSync(words, post(run, checked, score, link));
