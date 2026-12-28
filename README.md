@@ -66,6 +66,33 @@ Menu > Vs. **Host a match** gets a 6-digit code; a friend enters it under **Chal
 
 `src/fx.ts` draws over the arena: each spell flies from the hero to its targets in its element's colours (`RAMP` in spellart.ts), shaped by its icon (jagged for lightning, a comet for fireballs, a thin lance for ice, a wave for water, a straight beam otherwise); area spells fan out to every foe. Reflected damage (thorns, Mirror Shield, Spiked Buckler, Martyr) flashes a thorn ring on the hero and snaps a red streak back at the attacker with a `↩` number. The sim tags events with `sp` (spell being cast) and `refl` for this; scores and replays are unchanged.
 
+## Clips
+
+`npm run clip` turns a replay into an mp4 with sound, by filming the site's own replay in headless Chromium.
+
+```
+npx playwright install chromium            # once; ffmpeg is needed too
+npm run clip -- top                        # yesterday's best daily run, re-simulated before it's trusted
+npm run clip -- top 2026-12-25 --infinite  # a day's best infinite-mode run
+npm run clip -- https://dunge.io/abc234
+```
+
+- Clips are vertical (1080x1920): the hero's name, the arena, and the build by name. They open on the final fight with no music, cut to a card with the name, score, build and "Play now! at dunge.io", then play the run from the start and stop where the final fight begins, so a looping Short runs straight into its own opening. `--seconds 60` is the longest a clip may run; most are shorter. Files land in `clips/`.
+- Each fight plays as one exchange per foe (`src/exchanges.ts` cuts the real battle at every death; `cinematic` in `src/main.ts` stages it): the foe's blow with the health it cost, the blow that felled it, the healing. A boss takes three. The last blow of a room is in slow motion, and a hero down to a fifth of their health gets a close-up. In shops the wares and the payment pass between the hero and the shopkeeper. A run too long for `--seconds` is sped up to 2x, then loses rooms from the front.
+- `scripts/clip/clock.js` replaces the page's clock, so frames never drop however slow the machine; `src/audio.ts` notes each effect's time and renders the soundtrack afterwards. `scripts/clip/clip.css` is the video's layout.
+- `src/main.ts` exposes the replay to the clip generator only in the page it builds itself (`__CLIP__`); the site's build leaves it out.
+- Beside each `.mp4` is a `.txt`: a title, then a description ending in a short link to that exact replay (made as the site's Share button makes it, `replayLink` in `scripts/clip.ts`).
+- Names go through the same filter as the board (`src/names.ts`).
+
+### Daily YouTube clip
+
+`.github/workflows/clip.yml` films the previous day's best run just after 00:00 UTC and uploads it as a Short (`scripts/upload.ts`). It can also be started by hand from the Actions tab for any replay or date; the video is kept on the run's page for 14 days. One-time setup:
+
+1. As the Google account that owns the channel, make a [Personal mode](https://console.cloud.google.com/auth/overview/personal) project with a Web application client whose redirect URI is `https://developers.google.com/oauthplayground`, and enable the YouTube Data API v3 in it. No billing account is needed.
+2. In the [OAuth Playground](https://developers.google.com/oauthplayground/), under the gear, use that client; authorize `https://www.googleapis.com/auth/youtube.upload` and exchange the code for a refresh token.
+3. Add the repo secrets `YT_CLIENT_ID`, `YT_CLIENT_SECRET` and `YT_REFRESH_TOKEN`. Without them the job makes the clip and skips the upload.
+4. Uploads are private. To publish them, set the repo variable `YT_PRIVACY` to `public`.
+
 ## Hosting (GitHub Pages)
 
 `.github/workflows/pages.yml` builds and deploys `dist/` on every push to `main`. One-time setup:

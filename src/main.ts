@@ -4,6 +4,7 @@ import {
   canRise, rise, stageOf, lifeStart, dailyCut,
   Run, Ev, Foe, Choice, Build, PvpResult, FOE_SPELLS, foeSpellFor, FoeSpell,
 } from './sim';
+import { exchanges } from './exchanges';
 import { utcDate } from './rng';
 import { badName, cleanName } from './names';
 import { synergy } from './synergy';
@@ -18,9 +19,9 @@ import { VsLink, VsState, VsPlayer, hostMatch, vsOnline } from './vsnet';
 import { kArena, kWall } from './kenney';
 import { homeScene, startWalkers } from './home';
 import { spellBeam, retaliate, spellRamp } from './fx';
-import { sfx as rawSfx, Sfx, unlock, setVolume, setMuted, setBattle, audioState, gridDelay, setGrid, mumble } from './audio';
+import { sfx as rawSfx, Sfx, startReel, reelMusicIn, renderReel, unlock, setVolume, setMuted, setBattle, audioState, gridDelay, setGrid, mumble } from './audio';
 /** Sound: in battle it lands on the music's beat grid; quiet while a battle is being skipped (bar the final beat). */
-const sfx = (k: Sfx) => { const b = mode === 'battle'; if (!(b && skip) || k === 'clear' || k === 'death') rawSfx(k, b && !skip); };
+const sfx = (k: Sfx) => { const b = mode === 'battle'; if (director && skip) return; if (!(b && skip) || k === 'clear' || k === 'death') rawSfx(k, b && !skip); };
 // Kenney Tiny Dungeon backdrops, painted once and handed to the stylesheet.
 // Not needed while the home field covers the page, so painted after the first frame (or on leaving home, if sooner).
 let backdrops = false;
@@ -383,6 +384,14 @@ let backTo: Mode = 'end';
 let lastAt = 0;
 let lastFinal = finalScore(run);
 let watching: Entry | null = null;
+/** Filming a replay (scripts/clip.ts, only in the page it builds): sets each part's speed; 0 cuts the part out. */
+type Part = 'card' | 'shop' | 'meet' | 'fight' | 'reward';
+let director: ((part: Part, room: number) => number) | null = null;
+function cue(part: Part, room: number) {
+  if (!director) return;
+  const v = director(part, room);
+  if (v > 0) { speed = v; refreshCtl(); } else skip = true;
+}
 /** The leaderboard entry picked by tapping its name. */
 let picked: Entry | null = null;
 let view = { run, name };
@@ -980,7 +989,7 @@ function setupArena(foes: Foe[], ev: Ev) {
   <div class="a-top"><span class="a-tag">${h(tag)}</span>${duel ? '' : `<span class="a-kills">kills <b id="a-k">${shownKills}</b></span>`}</div>
   <div class="stage" id="a-stage" data-bact="pause"><div class="pausemark">❚❚ Paused</div>
     <div class="torch l"></div><div class="torch r"></div>
-    <div class="side h"><div class="unit" id="u-1"><img class="spr" src="${heroImg()}" alt=""><i class="shadow"></i></div><div class="allies" id="a-al"></div><div class="pets" id="a-pets">${petsOf(view.run).map(([id, src, nm]) => `<div class="pet" id="pet-${h(id.replace(':', '-'))}" data-tip="${h(nm)} (pet)"><img class="spr" src="${src}" alt=""></div>`).join('')}</div></div>
+    <div class="side h"><div class="unit" id="u-1"><img class="spr" src="${heroImg()}" alt=""><i class="shadow"></i>${director ? '<div class="nm"><div class="bar"><i id="a-hbar"></i></div></div>' : ''}</div><div class="allies" id="a-al"></div><div class="pets" id="a-pets">${petsOf(view.run).map(([id, src, nm]) => `<div class="pet" id="pet-${h(id.replace(':', '-'))}" data-tip="${h(nm)} (pet)"><img class="spr" src="${src}" alt=""></div>`).join('')}</div></div>
     <div class="side f n${foes.length}">${foes.map((fo, i) => `<div class="unit foe${boss ? ' big' : ''}${fo.elite ? ' elite' : ''}" id="u${i}">
       <div class="nm"><span>${h(fo.name)}</span><div class="bar"><i></i></div><div class="badges" id="bd${i}"></div></div><img class="spr${fo.kind.startsWith('hero:') ? ' champ' : ''}" src="${foeSprite(fo)}" alt=""><i class="shadow"></i></div>`).join('')}</div>
     <div class="banner" id="a-ban"></div>
@@ -1091,6 +1100,7 @@ function drawBattle(ev: Ev, f: Frame, log: string[]) {
     }
   }
   byId('a-hp')!.innerHTML = meter('HP', ev.hp, ev.maxHp, 'hp' + (ev.hp < ev.maxHp * 0.3 ? ' low' : ''));
+  { const b = byId('a-hbar'); if (b) b.style.width = `${Math.max(0, (ev.hp / Math.max(1, ev.maxHp)) * 100)}%`; }
   byId('a-mp')!.innerHTML = meter('MP', ev.mp, ev.maxMp, 'mp');
   const toks = (ev.hs ?? '').split(' ').filter(Boolean), isStat = (t: string) => /^(atk|def|mag|res|spd)[+-]/.test(t);
   byId('a-hs')!.innerHTML = heroBadgeHtml(toks.filter(t => !isStat(t)).join(' '));
@@ -1135,6 +1145,12 @@ function heroBadgeHtml(hs: string) {
 }
 /** Tiny icons of everything the hero carries: items, skills, spells. */
 function kitHtml(r: Run) {
+  if (director) { // a clip lists the build by name, the class ability first
+    const row = (src: string, name: string) => `<div class="clip-row">${img(src, 'px')}<span>${h(name)}</span></div>`;
+    const own = (ids: string[]) => ids.map(id => { const m = modById(id); return row(spriteOf(m), m.name); }).join('');
+    const boons = (r.owned.boons ?? []).filter(id => !/^lv\d+$/.test(id)).map(id => { const m = modById(id); return row(shapeSprite(boonIcon(m), id), m.name); }).join('');
+    return `<div class="kit">${row(classSprite(r.day.cls.id, r.day.cls.color), r.day.cls.ability)}${own(r.owned.items)}${own(r.owned.skills)}${boons}</div>`;
+  }
   const list = (ids: string[], cls: string) => ids.map(id => { const m = modById(id); return `<span class="kit-i ${cls}" data-id="${id}" data-tip="${h(modTip(m, { kit: true }))}">${img(spriteOf(m), 'px')}</span>`; }).join('');
   const skills = r.owned.skills.filter(id => !spellOf(id)), spells = r.owned.skills.filter(id => spellOf(id));
   // the class ability first, then every NPC boon (levels show in the LV badge instead)
@@ -1182,6 +1198,8 @@ function castGlow(sp?: string) { byId('u-1')?.style.setProperty('--cc', sp ? spe
 async function animate(my: number, events: Ev[], foes: Foe[]): Promise<boolean> {
   skip = false; gone = new Set(); screen.classList.toggle('paused', paused);
   if (speed > 2) { speed = 2; refreshCtl(); } // each fight starts at 2x at most
+  cue('fight', events[0].room);
+  if (director) return cinematic(my, events, foes);
   shownKills = view.run.kills - events.filter(e => e.kind === 'kill').length;
   const log: string[] = [];
   const show = (ev: Ev, f: Frame = {}) => { if (my === token) drawBattle(ev, f, log); };
@@ -1311,16 +1329,20 @@ function replayHud(r: Run) {
     <div class="hstats" id="a-st">${hudStats([])}</div>${kitHtml(r)}`;
 }
 /** A shop or NPC visit in a replay: what they take pops up as icons with names, then each warps into the stat block. */
-async function visit(my: number, r: Run, title: string, picks: { name: string; src: string; take: () => void }[], none: string, after: () => string[]) {
+async function visit(my: number, r: Run, title: string, picks: { name: string; src: string; take: () => void; give?: boolean }[], none: string, after: () => string[], keeper = '') {
+  if (director && !picks.length) { // a clip only stops for something taken
+    const got = after(); if (!got.length) return true;
+    after = () => got;
+  }
   screen.className = 'arena';
   screen.innerHTML = `<div class="a-top"><span class="a-tag">Replay · ${h(watching?.name ?? '')} · ${(watching?.score ?? 0).toLocaleString()} pts</span></div>
     <div class="stage inter visit" data-bact="pause"><div class="pausemark">❚❚ Paused</div><div class="torch l"></div><div class="torch r"></div>
       <p class="b">${h(title)}</p>
-      ${picks.length ? `<div class="picks">${picks.map((p, i) => `<div class="pick" style="animation-delay:${Math.round(i * 160 / speed)}ms">${img(p.src, 'px')}<span>${h(p.name)}</span></div>`).join('')}</div>` : `<p class="w">${h(none)}</p>`}
-      <div class="after"></div>
+      ${picks.length ? `<div class="picks">${picks.map((p, i) => `<div class="pick" data-at="${Math.round(i * 160 / speed)}ms" style="animation-delay:${Math.round(i * 160 / speed)}ms">${img(p.src, 'px')}<span>${h(p.name)}</span></div>`).join('')}</div>` : `<p class="w">${h(none)}</p>`}
+      <div class="after"></div>${director ? `<img class="px shopper" src="${heroImg()}" alt="">${keeper ? `<img class="px keep" src="${keeper}" alt="">` : ''}` : ''}
     </div>
     <div class="hud" id="r-hud">${replayHud(r)}</div>${controls()}`;
-  refreshCtl();
+  refreshCtl(); if (director) clipOffer(picks.map(p => !!p.give));
   rlAdd(title, 'rb'); rlAdd(picks.length ? picks.map(p => p.name).join(', ') : none, 'rw');
   await sleep(700 + picks.length * 160); if (my !== token) return false;
   const hud = byId('r-hud');
@@ -1328,6 +1350,15 @@ async function visit(my: number, r: Run, title: string, picks: { name: string; s
   const land = () => { if (!hud) return; hud.innerHTML = replayHud(r); hud.classList.remove('pulse'); void hud.offsetWidth; hud.classList.add('pulse'); };
   for (let k = 0; k < picks.length; k++) {
     const c = cards[k];
+    if (director) { // a clip hands it over: the same time per item, but from one to the other
+      if (skip) { picks[k].take(); continue; }
+      const gold = r.gold, xp = r.xp, give = !!picks[k].give; // something sold goes the other way, and so does the money
+      picks[k].take(); sfx('buy'); clipHand(c, give ? '.keep' : '.shopper');
+      const paid = r.gold !== gold ? coinSprite() : r.xp !== xp ? starSprite() : '';
+      if (paid && keeper) clipPay(paid, give);
+      await sleep(150); if (my !== token) return false;
+      land(); continue;
+    }
     if (c && hud && !skip) {
       const a = c.getBoundingClientRect(), kit = hud.querySelector('.kit') ?? hud, b = kit.getBoundingClientRect();
       const tx = Math.min(b.right - 20, b.left + 24 + 30 * k); // each one lands in its own slot of the kit row
@@ -1343,7 +1374,198 @@ async function visit(my: number, r: Run, title: string, picks: { name: string; s
   if (box) box.innerHTML = extra.map(t => `<p class="y">${h(t)}</p>`).join('');
   extra.forEach(t => rlAdd(t, 'ry'));
   if (extra.some(t => t.startsWith('Levels'))) sfx('level');
-  await sleep(1100);
+  await sleep(director ? (extra.length ? 700 : 350) : 1100);
+  return my === token;
+}
+/** Where one thing on a clip's stage is from another, middle to middle. */
+function clipWay(a: Element, b: Element): [number, number] {
+  const p = a.getBoundingClientRect(), q = b.getBoundingClientRect();
+  return [Math.round(q.left + q.width / 2 - p.left - p.width / 2), Math.round(q.top + q.height / 2 - p.top - p.height / 2)];
+}
+/** A clip's wares come out of the shopkeeper's hands, or the hero's if they are selling (loot comes up off the floor). */
+function clipOffer(gives: boolean[]) {
+  screen.querySelectorAll<HTMLElement>('.pick').forEach((c, k) => { const from = screen.querySelector(gives[k] ? '.shopper' : '.keep'); if (!from) return; c.style.animation = 'none'; const [x, y] = clipWay(c, from); c.style.animation = ''; c.style.animationDelay = c.dataset.at ?? ''; c.style.setProperty('--fx', `${x}px`); c.style.setProperty('--fy', `${y}px`); });
+}
+/** One of them flies in an arc to whoever gets it, who hops to catch it. */
+function clipHand(c: HTMLElement | undefined, to: '.shopper' | '.keep') {
+  const t = screen.querySelector<HTMLElement>(to) ?? screen.querySelector<HTMLElement>('.shopper'); if (!c || !t) return;
+  const [x, y] = clipWay(c, t), ms = 380 / speed;
+  c.animate([{ transform: 'none', opacity: 1 }, { transform: `translate(${x * 0.45}px, ${Math.min(0, y * 0.45) - 26}px) scale(.8)`, opacity: 1, offset: 0.45 }, { transform: `translate(${x}px, ${y}px) scale(.3)`, opacity: 1, offset: 0.95 }, { transform: `translate(${x}px, ${y}px) scale(.2)`, opacity: 0 }], { duration: ms, easing: 'ease-in', fill: 'forwards' });
+  t.animate([{ translate: '0 0' }, { translate: '0 -12px' }, { translate: '0 0' }], { duration: 200 / speed, delay: ms * 0.7 });
+}
+/** The other half of the trade, a coin or a star of experience, crosses back: from the hero, or to them for something sold. */
+function clipPay(src: string, back: boolean) {
+  const a = screen.querySelector(back ? '.keep' : '.shopper'), b = screen.querySelector(back ? '.shopper' : '.keep'), st = screen.querySelector('.stage'); if (!a || !b || !st) return;
+  const el = document.createElement('img'), ms = 380 / speed; el.src = src; el.className = 'px paid'; st.appendChild(el);
+  const [x, y] = clipWay(el, a), [x2, y2] = clipWay(el, b);
+  el.animate([{ transform: `translate(${x}px, ${y}px)` }, { transform: `translate(${(x + x2) / 2}px, ${y - 60}px)`, easing: 'ease-in' }, { transform: `translate(${x2}px, ${y2}px)` }], { duration: ms, easing: 'ease-out', fill: 'forwards' });
+  setTimeout(() => el.remove(), ms);
+}
+/** A clip's score card: who it was, how it ended, the score and the build, and where to play. */
+let clipTag = ''; // where the run placed, when it came off the board
+function clipCard(e: Entry, r: Run, total: number) {
+  const won = !r.dead, date = new Date(r.day.date + 'T00:00:00Z').toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
+  const how = r.dead ? `Fell in room ${r.room + 1}` : r.room === DAILY_ROOMS ? `Beat ${r.day.bossName}!` : `Retired after room ${r.room}`;
+  const stat = (k: string, v: string | number) => `<div><span>${k}</span><b>${v}</b></div>`;
+  const build = [...r.owned.items, ...r.owned.skills].map(id => img(spriteOf(modById(id)), 'px')).join('');
+  document.body.classList.add('finished');
+  screen.className = 'arena';
+  screen.innerHTML = `<section class="fin ${won ? 'won' : 'lost'}">
+    <p class="f-tag">${h(clipTag || 'Daily run')}</p><p class="f-date">${h(date)}</p>
+    <img class="px f-hero" src="${heroImg()}" alt="">
+    <h1>${h(e.name)}</h1><p class="f-cls">${h(r.day.cls.name)}</p><p class="f-how">${h(how)}</p>
+    <div class="f-score"><span>Score</span><b>${total.toLocaleString('en-US')}</b></div>
+    <div class="f-stats">${stat('Rooms', r.room <= DAILY_ROOMS ? `${r.room}/${DAILY_ROOMS}` : r.room)}${stat('Kills', r.kills)}${stat('Level', levelOf(r))}</div>
+    <div class="f-build">${build}</div>
+    <p class="f-play"><b>Play now!</b> at dunge.io</p></section>`;
+  rawSfx('clear');
+}
+/** The run as it stands when stage n's fight begins. */
+function upTo(e: Entry, n: number): Run {
+  const r = newRun(e.date || DATE, e.cls);
+  for (let i = 0; i <= n; i++) {
+    const s = e.stages[i];
+    if (r.room === 0) [...s.items, ...s.skills].forEach(id => buy(r, id)); else { npcOf(r); (s.npc ?? []).forEach(k => npcBuy(r, k)); }
+    for (let k = 0; k < (s.lv ?? 0); k++) levelUp(r);
+    if (i === n) break;
+    fight(r, false);
+    if (r.dead) rise(r); else choose(r, e.choices[i]);
+  }
+  return r;
+}
+/** A clip's damage number: one huge total over the side that took it. */
+function clipNum(side: 'h' | 'f', text: string, col: string, big = false) {
+  const st = byId('a-stage')?.parentElement; if (skip || !st) return;
+  const el = document.createElement('span'); el.className = `clip-num ${side}${text.length > 5 ? ' long' : big ? ' big' : ''}`; st.querySelectorAll(`.clip-num.${side}`).forEach(x => x.remove()); el.textContent = text; el.style.color = col;
+  st.appendChild(el); setTimeout(() => el.remove(), 1100 / speed);
+}
+/** The spells a clip's hero casts, by icon and name above their head: the strongest nearest the head, two at most. */
+function clipSpells(sps: string[]) {
+  const st = byId('a-stage')?.parentElement; st?.querySelector('.clip-spells')?.remove(); if (skip || !st || !sps.length) return;
+  const el = document.createElement('div'); el.className = 'clip-spells';
+  el.innerHTML = sps.slice(0, 2).reverse().map(sp => {
+    const sk = SKILLS.find(s => spellOf(s.id) === sp);
+    return `<div style="--c:${spellRamp(sp)[2]}">${sk ? img(skillSprite(sk.id), 'px') : ''}<span>${h(SPELLS[sp as keyof typeof SPELLS].name)}</span></div>`;
+  }).join('');
+  st.appendChild(el); setTimeout(() => el.remove(), 1500 / speed);
+}
+// ---------- a clip's fights: one exchange per foe (src/exchanges.ts), staged with a moving camera ----------
+/** Move the clip's camera: close in on a unit, or back out to the whole room. The stage moves inside its own frame. */
+function clipCam(on: HTMLElement | null, zoom: number, ms: number) {
+  const st = byId('a-stage'), cam = st?.parentElement; if (skip || !st || !cam) return;
+  const s = st.getBoundingClientRect(), k = s.width / st.offsetWidth, w = cam.clientWidth, ht = cam.clientHeight;
+  let x = 0, y = 0;
+  if (on) {
+    const r = (on.querySelector('.spr') ?? on).getBoundingClientRect(), keep = (v: number, room: number) => Math.min(0, Math.max(room * (1 - zoom), v));
+    x = keep(w / 2 - ((r.left + r.width / 2 - s.left) / k) * zoom, w); y = keep(ht * 0.6 - ((r.top + r.height / 2 - s.top) / k) * zoom, ht);
+  }
+  st.style.transition = `transform ${Math.round(ms / speed)}ms cubic-bezier(.2, .7, .3, 1)`;
+  st.style.transform = on ? `translate(${x}px, ${y}px) scale(${zoom})` : 'none';
+}
+/** The arena jolts, and at the heaviest blows whites out for a moment. */
+function clipJolt(px: number, flash = 0) {
+  const st = byId('a-stage'), cam = st?.parentElement; if (skip || !st || !cam) return;
+  st.animate([[0, 0], [-px, px / 2], [px, -px / 2], [-px / 2, -px / 3], [px / 3, px / 4], [0, 0]].map(([x, y]) => ({ translate: `${x}px ${y}px` })), { duration: 260 / speed });
+  if (!flash) return;
+  const el = document.createElement('i'); el.className = 'clip-flash'; cam.appendChild(el);
+  el.animate([{ opacity: flash }, { opacity: 0 }], { duration: 240 / speed, fill: 'forwards' }); setTimeout(() => el.remove(), 240 / speed);
+}
+/** Send a unit most of the way to another, measured from where they both stand. */
+function clipLeap(a: HTMLElement | null, t: HTMLElement | null, reach = 0.62) {
+  if (skip || !a || !t) return;
+  const st = byId('a-stage')!, k = st.getBoundingClientRect().width / st.offsetWidth, was = a.style.transform;
+  a.style.transition = 'none'; a.style.transform = 'none';
+  const ra = a.querySelector('.spr')!.getBoundingClientRect(), rt = t.querySelector('.spr')!.getBoundingClientRect();
+  a.style.transform = was; void a.offsetWidth; a.style.transition = '';
+  a.style.transform = `translate(${Math.round(((rt.left + rt.width / 2 - ra.left - ra.width / 2) / k) * reach)}px, ${Math.round(((rt.bottom - ra.bottom) / k) * reach)}px)`;
+}
+/** A clip's version of a fight: one exchange per foe, the last one of the room in slow motion. All the numbers are the real fight's. */
+async function cinematic(my: number, events: Ev[], foes: Foe[]): Promise<boolean> {
+  if (skip) return my === token; // a room cut for time
+  gone = new Set();
+  const acts = exchanges(events, foes), boss = foes[0].boss, first = events[0], max = first.maxHp, u = (i: number) => byId('u' + i);
+  let now: Ev = { ...first, foes: foes.map((_, i) => first.foes[i]) }, warned = false;
+  const show = (f: Frame = {}) => { if (my === token) drawBattle(now, f, []); };
+  const say = (text: string, col: string) => { byId('a-ban')!.textContent = text; byId('a-ban')!.className = `banner on ${col}`; };
+  const hush = () => { byId('a-ban')!.className = 'banner'; };
+  const bars = () => {
+    byId('a-hbar')!.style.width = `${Math.max(0, (now.hp / Math.max(1, max)) * 100)}%`;
+    bFoes.forEach((fo, i) => { const b = u(i)?.querySelector<HTMLElement>('.bar i'); if (b) b.style.width = `${Math.max(0, (now.foes[i] / fo.maxHp) * 100)}%`; });
+    byId('a-stage')!.parentElement!.classList.toggle('danger', now.hp > 0 && now.hp <= max * 0.3);
+  };
+  const slash = (t: HTMLElement | null) => { if (!t || skip) return; const sl = document.createElement('span'); sl.className = 'slash'; t.appendChild(sl); setTimeout(() => sl.remove(), 400 / speed); };
+  /** A foe is struck down: thrown off its feet, or for a boss, brought to its knees. */
+  const fell = (i: number, k: number) => {
+    gone.add(i); const s = u(i)?.querySelector<HTMLElement>('.spr'); if (!s || skip) return;
+    setTimeout(() => u(i)?.classList.remove('hit'), 160 / speed);
+    const big = foes[i]?.boss, ms = (big ? 900 : 420) / speed;
+    s.animate(big ? [{ transform: 'none', opacity: 1 }, { transform: 'translate(8px, 0) rotate(6deg)', opacity: 1, offset: 0.3 }, { transform: 'translate(30px, 50px) rotate(80deg)', opacity: 0 }]
+      : [{ transform: 'none', opacity: 1 }, { transform: `translate(${60 + k * 14}px, -70px) rotate(150deg)`, opacity: 1, offset: 0.5 }, { transform: `translate(${110 + k * 20}px, 20px) rotate(300deg)`, opacity: 0 }], { duration: ms, easing: 'ease-out', fill: 'forwards' });
+  };
+
+  setupArena(foes, first); sfx(boss ? 'boss' : 'room');
+  { const st = byId('a-stage')!, ban = byId('a-ban')!, cam = document.createElement('div'); cam.className = 'clip-cam'; st.replaceWith(cam); cam.append(st, ban); }
+  show({ intro: true, banner: [boss ? foes[0].name : `Room ${first.room}`, boss ? 'bs' : 'y'] }); bars();
+  if (boss) { await sleep(900); show(); clipCam(u(0), 1.35, 900); await sleep(900); clipCam(null, 1, 400); show(); await sleep(350); }
+  else { await sleep(500); show(); await sleep(300); }
+
+  for (const [n, x] of acts.entries()) {
+    if (my !== token) return false;
+    const last = n === acts.length - 1, finish = last && !x.lost, slow = finish ? (boss ? 2 : 1.5) : 1;
+    x.adds.forEach(fo => addUnit(fo)); now = { ...now, al: x.end.al, foes: [...now.foes, ...x.adds.map(f => f.maxHp)] };
+    if (x.adds.length) { show(); sfx('status'); await sleep(250); }
+    const hero = byId('u-1')!, prey = x.kills[0] ?? bFoes.findIndex((_, i) => !gone.has(i));
+
+    // their blow: the health it cost is all the hero lost before this foe fell
+    const theirs = async () => {
+      if (x.foe < 0 && !x.down) return;
+      const foe = x.foe >= 0 && !gone.has(x.foe) ? u(x.foe) : null, heavy = x.down >= max * 0.2 || x.lost;
+      if (heavy) { clipCam(hero, x.lost ? 1.6 : 1.3, 300); await sleep(x.lost ? 450 : 150); }
+      clipLeap(foe, hero, foe?.classList.contains('big') ? 0.4 : 0.7); await sleep(110);
+      const low = x.lost ? 0 : x.low; now = { ...now, hp: low }; bars();
+      if (x.down) { sfx(heavy ? 'crit' : 'hurt'); hero.classList.add('hit'); slash(hero); clipNum('h', `-${x.down.toLocaleString('en-US')}`, '#ff5a5a'); clipJolt(heavy ? 9 : 4, x.lost ? 0.8 : 0); }
+      else { sfx(x.parry === 'Dodged' ? 'miss' : 'block'); clipNum('h', x.parry, '#75e3ff'); if (x.parry === 'Dodged') hero.style.transform = 'translate(-26px, 0)'; }
+      await sleep(heavy ? 330 : 200);
+      if (x.lost) return;
+      if (x.revived) { clipCam(hero, 1.5, 200); hero.classList.add('dead'); sfx('death'); await sleep(600); show(); say('Gets back up!', 'y'); sfx('revive'); await sleep(650); hush(); }
+      else if (!warned && low > 0 && low <= max * 0.2) { // a close call
+        warned = true; show(); clipCam(hero, 1.5, 250); sfx('tock'); say(`${low} HP left!`, 'r'); await sleep(420); sfx('tock'); await sleep(420); hush();
+      }
+      show(); if (heavy || x.revived) clipCam(null, 1, 300); await sleep(heavy ? 200 : 80);
+    };
+    // the hero's side answers with the blow that decided it
+    const ours = async () => {
+      if (!x.by && !x.kills.length) return;
+      const targets = x.kills.length ? x.kills : [prey], spell = x.by === 'spell', ally = x.by === 'ally' ? byId('al' + x.ally) : null, col = spell ? spellRamp(x.sp)[2] : elCol(x.by === 'status' ? x.el : '') ?? '#fee761';
+      const who = ally ?? hero, frame = byId('a-stage')!.parentElement!;
+      if (finish) { frame.classList.add('slow'); clipCam(hero, boss ? 1.6 : 1.35, 350 * slow); }
+      if (x.spells.length) { sfx('spell'); castGlow(x.spells[0]); clipSpells(x.spells); hero.classList.add('cast'); await sleep(260 * slow); }
+      for (const [sp, all] of x.shots) if (sp !== x.sp) { castGlow(sp); fxBeam(sp, all ? bFoes.map((_, i) => i).filter(i => !gone.has(i)) : targets); sfx('spell'); await sleep(150); } // the others that hit it fly first
+      if (spell) { fxBeam(x.sp, targets); if (finish) clipCam(u(prey), boss ? 1.5 : 1.35, 260); await sleep(170); }
+      else if (x.by === 'thorns') { fxRefl(prey); await sleep(100); }
+      else if (x.by === 'pet') { drawPets(x.pet); await sleep(120); }
+      else if (x.by !== 'status') { // a step back, then the dash
+        who.style.transform = `translate(-${finish ? 34 : 18}px, 0)`; await sleep(110 * slow);
+        clipLeap(who, u(prey)); if (finish) clipCam(u(prey), boss ? 1.5 : 1.35, 200); await sleep(100);
+      }
+      now = { ...now, foes: x.end.foes.map((v, i) => (gone.has(i) ? 0 : Math.max(0, v))) }; bars();
+      sfx(finish || x.crit ? 'crit' : spell ? 'react' : 'hit'); if (finish) sfx('react');
+      targets.forEach(i => { u(i)?.classList.add('hit'); if (!spell) slash(u(i)); });
+      clipNum('f', x.dealt.toLocaleString('en-US'), col, finish); clipJolt(finish ? 12 : x.crit || spell ? 7 : 4, finish ? 0.85 : 0);
+      await sleep(finish ? 260 : 90); // the blow hangs for a moment before the foe gives way
+      if (x.kills.length) sfx('kill');
+      for (const [k, i] of x.kills.entries()) { fell(i, k); if (k < x.kills.length - 1) await sleep(90); }
+      if (x.up && !x.lost) { now = { ...now, hp: x.end.hp }; bars(); sfx('heal'); clipNum('h', `+${x.up.toLocaleString('en-US')}`, '#43e1b3'); }
+      await sleep(finish ? (boss ? 900 : 380) : x.up ? 330 : 200);
+      now = { ...now, hp: x.lost ? now.hp : x.end.hp }; hero.classList.remove('cast'); show(); bars();
+      if (finish) { frame.classList.remove('slow'); clipCam(null, 1, 350); }
+      await sleep(finish ? 150 : 70);
+    };
+    if (x.lost) { await ours(); await theirs(); } else { await theirs(); await ours(); }
+  }
+  if (my !== token) return false;
+  if (events.some(e => e.kind === 'death')) { sfx('death'); show({ heroDead: true, banner: [`Fell in room ${first.room}`, 'r'] }); clipCam(byId('u-1'), 1.25, 1200); await sleep(1500); }
+  else { sfx('clear'); show({ banner: [boss ? 'Boss slain!' : 'Cleared!', 'g'] }); await sleep(boss ? 1000 : 600); }
   return my === token;
 }
 async function watch(e: Entry) {
@@ -1353,6 +1575,18 @@ async function watch(e: Entry) {
   rlAdd(`${e.name} · ${CLASSES.find(c => c.id === e.cls)?.name ?? ''} · ${e.score.toLocaleString()} pts`, 'rh');
   const r = newRun(e.date || DATE, e.cls);
   view = { run: r, name: e.name };
+  const last = director ? Math.min(e.stages.length, e.choices.length + (e.dead ? 1 : 0)) - 1 : -1; // a clip's final fight
+  if (director) {
+    // it opens on that fight, with no music; then the score card; then the run from the start, up to the moment that fight begins,
+    // so the video loops into its own opening
+    view = { run: upTo(e, last), name: e.name };
+    const { events, foes } = fight(view.run);
+    if (!(await animate(my, events, foes))) return;
+    const end = replay(r.day.date, e.cls, e.stages, e.choices, !e.dead);
+    view = { run: r, name: e.name }; reelMusicIn();
+    if (typeof end !== 'string') { cue('card', 0); view.run = end; clipCard(e, end, e.score); view.run = r; await new Promise(ok => setTimeout(ok, 3000)); }
+    document.body.classList.remove('finished');
+  }
   for (let i = 0; i < e.stages.length; i++) {
     const lv = e.stages[i].lv ?? 0;
     const levels = () => { for (let k = 0; k < lv; k++) levelUp(r); return lv ? [`Levels up to ${levelOf(r)}!`] : []; };
@@ -1360,25 +1594,25 @@ async function watch(e: Entry) {
       if (r.room === 0) [...e.stages[i].items, ...e.stages[i].skills].forEach(id => buy(r, id)); else { npcOf(r); (e.stages[i].npc ?? []).forEach(k => npcBuy(r, k)); }
       levels(); break;
     }
-    skip = false;
+    skip = false; cue(r.room === 0 ? 'shop' : 'meet', r.room + 1);
     let ok: boolean;
     if (r.room === 0) {
       const bought = [...e.stages[i].items, ...e.stages[i].skills];
-      ok = await visit(my, r, i ? `${e.name} rises from the phylactery and goes shopping again` : `${e.name} the ${r.day.cls.name} goes shopping`, bought.map(id => { const m = modById(id); return { name: m.name, src: spriteOf(m), take: () => { buy(r, id); } }; }), 'Buys nothing', levels);
+      ok = await visit(my, r, i ? `${e.name} rises from the phylactery and goes shopping again` : `${e.name} the ${r.day.cls.name} goes shopping`, bought.map(id => { const m = modById(id); return { name: m.name, src: spriteOf(m), take: () => { buy(r, id); } }; }), 'Buys nothing', levels, kNpc('mumble', 'rogue', '#ffb84a'));
     } else {
       const npc = npcOf(r);
       const keys = e.stages[i].npc ?? [];
-      const picks = keys.map(k => { const o = r.offers.find(x => x.key === k); return { name: o?.name ?? k, src: o ? offerIcon(o) : starSprite(), take: () => { npcBuy(r, k); } }; });
-      ok = await visit(my, r, `Meets ${npc.name} the ${npc.role}`, picks, 'Walks on by', levels);
+      const picks = keys.map(k => { const o = r.offers.find(x => x.key === k); return { name: o?.name ?? k, src: o ? offerIcon(o) : starSprite(), take: () => { npcBuy(r, k); }, give: /^(pawn|sac|unlearn):/.test(k) }; });
+      ok = await visit(my, r, `Meets ${npc.name} the ${npc.role}`, picks, 'Walks on by', levels, kNpc(npc.id, npc.look[0], npc.look[1]));
     }
-    if (!ok) return;
+    if (!ok || i === last) return;
     const { events, foes } = fight(r);
     if (!(await animate(my, events, foes))) return;
     if (r.dead) { if (e.choices[i] === 'rise' && rise(r)) { rlAdd(`${e.name} rises again!`, 'ry'); continue; } break; }
     const c = e.choices[i];
     const loot = c === 'loot' ? lootFor(r) : null;
-    const what = c === 'purse' ? `Takes the purse: +${purse(r.room).gold} gold, +${purse(r.room).xp} xp` : c === 'heal' ? `Heals to full, with a barrier for the next fight` : `Skips the reward`;
-    skip = false;
+    const what = c === 'purse' ? `Takes the purse: +${purse(r.room).gold} gold, +${purse(r.room).xp} xp` : c === 'heal' ? `Heals to full, with a barrier for the next fight` : c === 'all' ? 'Takes all three rewards' : `Skips the reward`;
+    skip = false; cue('reward', r.room);
     if (!(await visit(my, r, `Room ${r.room} cleared${loot ? ': takes the loot' : ''}`, loot ? [{ name: loot.name, src: spriteOf(loot), take: () => choose(r, c) }] : [], what, () => { if (!loot) choose(r, c); return []; }))) return;
   }
   const f = finalScore(r);
@@ -1737,6 +1971,21 @@ setTimeout(() => {
 
 // Opened from a short link (dunge.io/<code>): play that replay.
 setTimeout(() => { const code = openedCode(); if (code) openShared(code); }, 0);
+
+// The clip generator's handle on the page (scripts/clip.ts builds its own copy with __CLIP__ on; the site's build drops this).
+declare const __CLIP__: boolean;
+if (__CLIP__) {
+  (window as any).clip = {
+    /** Play a replay's decisions from start to end; resolves on its last screen. */
+    async play(o: any, plan: (part: Part, room: number) => number) {
+      const e = replayEntry(o); if (typeof e === 'string') throw new Error(e);
+      paintBackdrops(); await backdropsReady;
+      homeEl.hidden = true; homeEl.innerHTML = ''; document.body.classList.remove('at-home');
+      clipTag = String(o.tag ?? ''); director = plan; startReel(); await watch(e);
+    },
+    sound: renderReel,
+  };
+}
 
 // ---------- input ----------
 /** The element whose click is being handled by act(), for actions that report back beside their button. */

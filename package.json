@@ -13,7 +13,9 @@
     "value": "esbuild scripts/value.ts --bundle --platform=node --outfile=/tmp/val.js --log-level=warning && node /tmp/val.js",
     "vs": "esbuild scripts/vs.ts --bundle --platform=node --outfile=/tmp/vs.js --log-level=warning && node /tmp/vs.js",
     "descs": "esbuild scripts/descs.ts --bundle --platform=node --outfile=/tmp/descs.js --log-level=warning && node /tmp/descs.js",
-    "winrate": "esbuild scripts/winrate.ts --bundle --platform=node --outfile=/tmp/wr.js --log-level=warning && node /tmp/wr.js"
+    "winrate": "esbuild scripts/winrate.ts --bundle --platform=node --outfile=/tmp/wr.js --log-level=warning && node /tmp/wr.js",
+    "clip": "esbuild scripts/clip.ts --bundle --platform=node --format=esm --packages=external --outfile=node_modules/.cache/clip.mjs --log-level=warning && node node_modules/.cache/clip.mjs",
+    "upload": "esbuild scripts/upload.ts --bundle --platform=node --format=esm --outfile=node_modules/.cache/upload.mjs --log-level=warning && node node_modules/.cache/upload.mjs"
   },
   "keywords": [],
   "author": "",
@@ -21,6 +23,7 @@
   "devDependencies": {
     "@types/node": "^26.6.11",
     "esbuild": "^0.28.2",
+    "playwright": "^1.63.0",
     "typescript": "^7.0.2"
   },
   "dependencies": {
