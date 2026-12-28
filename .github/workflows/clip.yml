@@ -2,6 +2,9 @@ name: Daily YouTube clip
 
 # Films yesterday's best run once its board has closed (00:00 UTC) and uploads it. Runs from the default branch only.
 on:
+  push: # temporary: a real test before this reaches main
+    branches: [claude/project-thread-191xhs]
+    paths: ['.github/workflows/clip.yml']
   schedule:
     - cron: '17 0 * * *'
   workflow_dispatch:
@@ -52,7 +55,7 @@ jobs:
           name: clip
           path: clips/
           retention-days: 14
-      - if: steps.clip.outputs.made == 'true' && (github.event_name == 'schedule' || inputs.upload)
+      - if: steps.clip.outputs.made == 'true' && (github.event_name != 'workflow_dispatch' || inputs.upload)
         env:
           YT_CLIENT_ID: ${{ secrets.YT_CLIENT_ID }}
           YT_CLIENT_SECRET: ${{ secrets.YT_CLIENT_SECRET }}
