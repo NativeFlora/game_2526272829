@@ -62,7 +62,7 @@ async function topRun(date: string): Promise<Clip> {
     } catch { /* a malformed entry never makes a clip */ }
   }
   if (best) return { ...best, tag: count > 1 ? `Best of ${count} runs` : 'Top run' };
-  return die(`No ${opt.infinite ? 'infinite ' : ''}runs on the board for ${date}.`);
+  console.error(`No ${opt.infinite ? 'infinite ' : ''}runs on the board for ${date}.`); process.exit(3); // not a fault: the daily job skips the day
 }
 async function pickRun(): Promise<Clip> {
   const [what, day] = positionals;
