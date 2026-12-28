@@ -11,7 +11,7 @@ import { availableParallelism, tmpdir } from 'os';
 import { dirname, join } from 'path';
 import { parseArgs } from 'util';
 import { chromium, Browser, Page } from 'playwright';
-import { replay, finalScore, dailyCut, modById, Run } from '../src/sim';
+import { replay, finalScore, dailyCut, Run } from '../src/sim';
 import { CLASSES, DAILY_ROOMS } from '../src/data';
 import { cleanName } from '../src/names';
 import { packReplay, unpackReplay, Decisions } from '../src/replaycode';
@@ -94,15 +94,11 @@ async function replayLink(run: Clip): Promise<string | null> {
     return `https://dunge.io/${code}`;
   } catch (e: any) { console.error(`No replay link for this clip: ${e.cause?.message ?? e.message}`); return null; }
 }
-/** A post's title and description. */
-function post(run: Clip, end: Run, score: number, link: string | null): string {
-  const cls = CLASSES.find(c => c.id === run.c)!.name, pts = score.toLocaleString('en-US');
+/** A post's title and description, kept to a glance: who and when, then the score and the replay. */
+function post(run: Clip, score: number, link: string | null): string {
   const date = new Date(run.d + 'T00:00:00Z').toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
-  const how = end.dead ? `fell in room ${end.room + 1}` : end.room === DAILY_ROOMS ? `beat ${end.day.bossName}` : `retired after room ${end.room}`;
-  const build = [...end.owned.items, ...end.owned.skills].map(id => modById(id).name).join(', ');
-  return [`${run.n} the ${cls}: ${pts} points | dunge.io, ${date}`, '',
-    `${run.n} the ${cls} ${how} and scored ${pts} points${run.tag ? ` (${run.tag.toLowerCase()} that day)` : ''}.`, ...(build ? [`Build: ${build}`] : []), '',
-    ...(link ? [`Watch the full replay: ${link}`] : []), 'Play today\'s dungeon: https://dunge.io', ''].join('\n');
+  return [`${run.n || CLASSES.find(c => c.id === run.c)!.name} | ${date} | dunge.io`, '',
+    `${score.toLocaleString('en-US')} points${run.tag ? ` | ${run.tag}` : ''}`, ...(link ? [`Replay: ${link}`] : []), ''].join('\n');
 }
 
 // ---------- the page ----------
@@ -239,7 +235,7 @@ async function main() {
     const size = spawnSync('ffprobe', ['-v', 'error', '-select_streams', 'v', '-show_entries', 'stream=width,height', '-of', 'csv=p=0:s=x', out]).stdout?.toString().match(/\d+x\d+/)?.[0]; // some versions end the line with another x
     if (size && size !== `${shape.width * shape.scale}x${shape.height * shape.scale}`) die(`The clip came out at ${size}`);
     console.log(`${out}  ${size}, ${(frames / fps).toFixed(1)}s, ${(statSync(out).size / 1e6).toFixed(1)} MB`);
-    const words = out.replace(/(\.\w+)?$/, '.txt'); writeFileSync(words, post(run, checked, score, link));
+    const words = out.replace(/(\.\w+)?$/, '.txt'); writeFileSync(words, post(run, score, link));
     console.log(`${words}  ${link ?? 'NO REPLAY LINK'}`);
   } finally {
     await Promise.all(browsers.map(b => b.close())); rmSync(tmp, { recursive: true, force: true });
