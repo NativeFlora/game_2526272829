@@ -60,7 +60,7 @@ jobs:
           YT_CLIENT_ID: ${{ secrets.YT_CLIENT_ID }}
           YT_CLIENT_SECRET: ${{ secrets.YT_CLIENT_SECRET }}
           YT_REFRESH_TOKEN: ${{ secrets.YT_REFRESH_TOKEN }}
-          PRIVACY: ${{ vars.YT_PRIVACY || 'private' }} # set the repository variable YT_PRIVACY to public to go live
+          PRIVACY: ${{ github.event_name != 'push' && vars.YT_PRIVACY || 'private' }} # set the repository variable YT_PRIVACY to public to go live
         run: |
           if [ -z "$YT_REFRESH_TOKEN" ]; then echo '::notice::YT_REFRESH_TOKEN not set, skipping the upload'; exit 0; fi
           npm run upload -- clips/clip.mp4 --privacy "$PRIVACY"
