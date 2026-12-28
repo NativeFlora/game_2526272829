@@ -77,7 +77,7 @@ npm run clip -- top 2026-12-25 --infinite  # a day's best infinite-mode run
 npm run clip -- https://dunge.io/abc234
 ```
 
-- Clips are vertical (1080x1920): the hero's name, the arena, and the build by name. They open on a card with the score, run stats and build, and close on "Play now! at dunge.io". `--seconds 60` is the longest a clip may run; most are shorter. Files land in `clips/`.
+- Clips are vertical (1080x1920): the hero's name, the arena, and the build by name. They open on the final fight with no music, cut to a card with the name, score, build and "Play now! at dunge.io", then play the run from the start and stop where the final fight begins, so a looping Short runs straight into its own opening. `--seconds 60` is the longest a clip may run; most are shorter. Files land in `clips/`.
 - Each fight plays as one exchange per foe (`src/exchanges.ts` cuts the real battle at every death; `cinematic` in `src/main.ts` stages it): the foe's blow with the health it cost, the blow that felled it, the healing. A boss takes three. The last blow of a room is in slow motion, and a hero down to a fifth of their health gets a close-up. In shops the wares and the payment pass between the hero and the shopkeeper. A run too long for `--seconds` is sped up to 2x, then loses rooms from the front.
 - `scripts/clip/clock.js` replaces the page's clock, so frames never drop however slow the machine; `src/audio.ts` notes each effect's time and renders the soundtrack afterwards. `scripts/clip/clip.css` is the video's layout.
 - `src/main.ts` exposes the replay to the clip generator only in the page it builds itself (`__CLIP__`); the site's build leaves it out.

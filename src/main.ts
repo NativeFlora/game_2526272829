@@ -19,7 +19,7 @@ import { VsLink, VsState, VsPlayer, hostMatch, vsOnline } from './vsnet';
 import { kArena, kWall } from './kenney';
 import { homeScene, startWalkers } from './home';
 import { spellBeam, retaliate, spellRamp } from './fx';
-import { sfx as rawSfx, Sfx, startReel, renderReel, unlock, setVolume, setMuted, setBattle, audioState, gridDelay, setGrid, mumble } from './audio';
+import { sfx as rawSfx, Sfx, startReel, reelMusicIn, renderReel, unlock, setVolume, setMuted, setBattle, audioState, gridDelay, setGrid, mumble } from './audio';
 /** Sound: in battle it lands on the music's beat grid; quiet while a battle is being skipped (bar the final beat). */
 const sfx = (k: Sfx) => { const b = mode === 'battle'; if (director && skip) return; if (!(b && skip) || k === 'clear' || k === 'death') rawSfx(k, b && !skip); };
 // Kenney Tiny Dungeon backdrops, painted once and handed to the stylesheet.
@@ -385,7 +385,7 @@ let lastAt = 0;
 let lastFinal = finalScore(run);
 let watching: Entry | null = null;
 /** Filming a replay (scripts/clip.ts, only in the page it builds): sets each part's speed; 0 cuts the part out. */
-type Part = 'shop' | 'meet' | 'fight' | 'reward';
+type Part = 'card' | 'shop' | 'meet' | 'fight' | 'reward';
 let director: ((part: Part, room: number) => number) | null = null;
 function cue(part: Part, room: number) {
   if (!director) return;
@@ -1401,8 +1401,7 @@ function clipPay(src: string, back: boolean) {
   el.animate([{ transform: `translate(${x}px, ${y}px)` }, { transform: `translate(${(x + x2) / 2}px, ${y - 60}px)`, easing: 'ease-in' }, { transform: `translate(${x2}px, ${y2}px)` }], { duration: ms, easing: 'ease-out', fill: 'forwards' });
   setTimeout(() => el.remove(), ms);
 }
-/** A clip's score card: who it was, how it ended, the score and the build. It opens the clip, whole from the
- *  first frame (that frame is the thumbnail). */
+/** A clip's score card: who it was, how it ended, the score and the build, and where to play. */
 let clipTag = ''; // where the run placed, when it came off the board
 function clipCard(e: Entry, r: Run, total: number) {
   const won = !r.dead, date = new Date(r.day.date + 'T00:00:00Z').toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
@@ -1417,19 +1416,22 @@ function clipCard(e: Entry, r: Run, total: number) {
     <h1>${h(e.name)}</h1><p class="f-cls">${h(r.day.cls.name)}</p><p class="f-how">${h(how)}</p>
     <div class="f-score"><span>Score</span><b>${total.toLocaleString('en-US')}</b></div>
     <div class="f-stats">${stat('Rooms', r.room <= DAILY_ROOMS ? `${r.room}/${DAILY_ROOMS}` : r.room)}${stat('Kills', r.kills)}${stat('Level', levelOf(r))}</div>
-    <div class="f-build">${build}</div></section>`;
+    <div class="f-build">${build}</div>
+    <p class="f-play"><b>Play now!</b> at dunge.io</p></section>`;
   rawSfx('clear');
 }
-/** A clip's last screen. */
-function clipOutro() {
-  const heroes = [view.run.day.cls, ...view.run.day.classes.filter(c => c.id !== view.run.cls)].slice(0, 3);
-  document.body.classList.add('finished');
-  screen.className = 'arena';
-  screen.innerHTML = `<section class="fin outro"><img class="px o-door" src="${document.querySelector<HTMLImageElement>('.logo-ic')!.src}" alt="">
-    <p class="o-play">Play now!</p><p class="o-at">at <b>dunge.io</b></p>
-    <div class="o-heroes">${heroes.map(c => `<img class="px" src="${classSprite(c.id, c.color)}" alt="">`).join('')}</div>
-    <p class="o-sub">A new dungeon every day</p></section>`;
-  rawSfx('level');
+/** The run as it stands when stage n's fight begins. */
+function upTo(e: Entry, n: number): Run {
+  const r = newRun(e.date || DATE, e.cls);
+  for (let i = 0; i <= n; i++) {
+    const s = e.stages[i];
+    if (r.room === 0) [...s.items, ...s.skills].forEach(id => buy(r, id)); else { npcOf(r); (s.npc ?? []).forEach(k => npcBuy(r, k)); }
+    for (let k = 0; k < (s.lv ?? 0); k++) levelUp(r);
+    if (i === n) break;
+    fight(r, false);
+    if (r.dead) rise(r); else choose(r, e.choices[i]);
+  }
+  return r;
 }
 /** A clip's damage number: one huge total over the side that took it. */
 function clipNum(side: 'h' | 'f', text: string, col: string, big = false) {
@@ -1573,9 +1575,16 @@ async function watch(e: Entry) {
   rlAdd(`${e.name} · ${CLASSES.find(c => c.id === e.cls)?.name ?? ''} · ${e.score.toLocaleString()} pts`, 'rh');
   const r = newRun(e.date || DATE, e.cls);
   view = { run: r, name: e.name };
+  const last = director ? Math.min(e.stages.length, e.choices.length + (e.dead ? 1 : 0)) - 1 : -1; // a clip's final fight
   if (director) {
+    // it opens on that fight, with no music; then the score card; then the run from the start, up to the moment that fight begins,
+    // so the video loops into its own opening
+    view = { run: upTo(e, last), name: e.name };
+    const { events, foes } = fight(view.run);
+    if (!(await animate(my, events, foes))) return;
     const end = replay(r.day.date, e.cls, e.stages, e.choices, !e.dead);
-    if (typeof end !== 'string') { clipCard(e, end, e.score); await new Promise(ok => setTimeout(ok, 3000)); }
+    view = { run: r, name: e.name }; reelMusicIn();
+    if (typeof end !== 'string') { cue('card', 0); view.run = end; clipCard(e, end, e.score); view.run = r; await new Promise(ok => setTimeout(ok, 3000)); }
     document.body.classList.remove('finished');
   }
   for (let i = 0; i < e.stages.length; i++) {
@@ -1596,7 +1605,7 @@ async function watch(e: Entry) {
       const picks = keys.map(k => { const o = r.offers.find(x => x.key === k); return { name: o?.name ?? k, src: o ? offerIcon(o) : starSprite(), take: () => { npcBuy(r, k); }, give: /^(pawn|sac|unlearn):/.test(k) }; });
       ok = await visit(my, r, `Meets ${npc.name} the ${npc.role}`, picks, 'Walks on by', levels, kNpc(npc.id, npc.look[0], npc.look[1]));
     }
-    if (!ok) return;
+    if (!ok || i === last) return;
     const { events, foes } = fight(r);
     if (!(await animate(my, events, foes))) return;
     if (r.dead) { if (e.choices[i] === 'rise' && rise(r)) { rlAdd(`${e.name} rises again!`, 'ry'); continue; } break; }
@@ -1608,7 +1617,6 @@ async function watch(e: Entry) {
   }
   const f = finalScore(r);
   skip = false;
-  if (director) { clipOutro(); return; }
   interlude([[r.dead ? `${e.name} fell in room ${r.room + 1}.` : `${e.name} retired after room ${r.room}.`, r.dead ? 'r' : 'g'],
     [`Final score ${f.total.toLocaleString()}`, 'y']]);
   // the replay stays on its last screen until you leave it

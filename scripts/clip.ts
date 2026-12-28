@@ -19,10 +19,9 @@ import { SHARE_CODE } from '../src/board';
 import { buildPage, BOARD_API } from './page.mjs';
 
 const shape = { width: 540, height: 960, scale: 2 };
-const END_HOLD = 3;     // seconds on the closing screen
 const MAX_SPEED = 2;    // faster than this and a room is over before it's read
 type Clip = Decisions & { n: string; tag?: string; code?: string }; // tag: where it placed, for the score card; code: its short link, if it came from one
-interface Beat { part: 'shop' | 'meet' | 'fight' | 'reward'; room: number; at: number }
+interface Beat { part: 'card' | 'shop' | 'meet' | 'fight' | 'reward'; room: number; at: number }
 
 const die = (msg: string): never => { console.error(msg); process.exit(1); };
 const { values: opt, positionals } = parseArgs({ allowPositionals: true, options: {
@@ -151,10 +150,10 @@ async function rehearse(browser: Browser, run: Clip, speeds: number[]) {
 
 // ---------- pacing ----------
 /** Speeds that keep the clip within `want` seconds. Fights are already cut to one exchange per foe, so most runs play at 1x
- *  (the shopping a little faster); a long one is sped up, and then loses its early rooms. */
+ *  (the shopping a little faster, the opening fight and score card always at 1x); a long one is sped up, and then loses its early rooms. */
 function pace(beats: Beat[], over: number, want: number): number[] {
   const long = beats.map((b, i) => (beats[i + 1]?.at ?? over) - b.at);
-  const at = (s: number, cut: number) => beats.map((b, i) => (b.part === 'shop' ? 1.5 : i < cut ? 0 : s));
+  const at = (s: number, cut: number) => beats.map((b, i) => (i === 0 || b.part === 'card' ? 1 : b.part === 'shop' ? 1.5 : i < cut ? 0 : s));
   const fits = (v: number[]) => v.reduce((t, s, i) => t + (s ? long[i] / s : 0), 0) <= want;
   const cuts = [0, ...beats.map((b, i) => (b.part === 'meet' ? i : 0)).filter(i => i > 0)];
   for (const cut of cuts) for (let s = 1; s <= MAX_SPEED; s += 0.05) if (fits(at(s, cut))) return at(s, cut);
@@ -201,15 +200,15 @@ async function main() {
   const tmp = mkdtempSync(join(tmpdir(), 'dungeio-clip-'));
   try {
     // plan the pace on a full-speed read of the run, then correct for what doesn't scale (steps land on the music's beat)
-    const real = await rehearse(browsers[0], run, []), want = seconds - END_HOLD;
+    const real = await rehearse(browsers[0], run, []), want = seconds;
     let aim = want, speeds: number[] = [], cut = real;
     for (let k = 0; k < 4; k++) {
-      speeds = pace(real.beats, real.over, aim - real.beats[0].at); // the opening card comes off the top
+      speeds = pace(real.beats, real.over, aim);
       cut = await rehearse(browsers[0], run, speeds);
       if (cut.over <= want) break;
       aim *= want / cut.over * 0.99;
     }
-    const length = cut.over + END_HOLD, frames = Math.ceil(length * fps), gone = speeds.filter((s, i) => !s && real.beats[i].part === 'fight').length;
+    const length = cut.over, frames = Math.floor(length * fps), gone = speeds.filter((s, i) => !s && real.beats[i].part === 'fight').length;
     console.log(`${run.n} the ${CLASSES.find(c => c.id === run.c)!.name}, ${run.d}, ${score.toLocaleString('en-US')} pts: ${real.over.toFixed(0)}s at 1x, clip ${length.toFixed(1)}s at up to ${Math.max(...speeds).toFixed(1)}x${gone ? `, first ${gone} rooms cut` : ''}`);
     if (cut.over > want + 1) console.log(`(longer than --seconds ${seconds}: there is nothing left to cut)`);
 
@@ -236,7 +235,7 @@ async function main() {
     writeFileSync(join(tmp, 'list.txt'), files.map(f => `file '${f}'`).join('\n'));
     // -14 LUFS is the loudness YouTube and X play at
     await ffmpeg(['-f', 'concat', '-safe', '0', '-i', join(tmp, 'list.txt'), '-f', 's16le', '-ar', '48000', '-ac', '2', '-i', join(tmp, 'sound.pcm'), '-map', '0:v', '-map', '1:a',
-      '-c:v', 'copy', '-af', `loudnorm=I=-14:TP=-1.5:LRA=11,afade=t=out:st=${(frames / fps - 1.5).toFixed(2)}:d=1.5`, '-ar', '48000', '-c:a', 'aac', '-b:a', '160k', '-movflags', '+faststart', out]).done;
+      '-c:v', 'copy', '-af', `loudnorm=I=-14:TP=-1.5:LRA=11,afade=t=out:st=${(frames / fps - 0.25).toFixed(2)}:d=0.25`, '-ar', '48000', '-c:a', 'aac', '-b:a', '160k', '-movflags', '+faststart', out]).done;
     const size = spawnSync('ffprobe', ['-v', 'error', '-select_streams', 'v', '-show_entries', 'stream=width,height', '-of', 'csv=p=0:s=x', out]).stdout?.toString().trim();
     if (size && size !== `${shape.width * shape.scale}x${shape.height * shape.scale}`) die(`The clip came out at ${size}`);
     console.log(`${out}  ${size}, ${(frames / fps).toFixed(1)}s, ${(statSync(out).size / 1e6).toFixed(1)} MB`);

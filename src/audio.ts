@@ -77,15 +77,17 @@ function noise(out: AudioNode, t: number, dur: number, peak: number, type: Biqua
 // ---------- filming (scripts/clip.ts) ----------
 /** While a clip is filmed nothing plays: effects are noted with their time, then the soundtrack is rendered in one go. */
 let reel: [Sfx, number][] | null = null;
-let reelStart = 0;
-export function startReel() { reel = []; reelStart = performance.now(); origin = 0; }
+let reelStart = 0, reelMusic = 0; // the music comes in at reelMusic seconds
+export function startReel() { reel = []; reelStart = performance.now(); origin = reelMusic = 0; }
+/** The music comes in now; until then the clip has only its effects. */
+export function reelMusicIn() { if (reel) origin = reelMusic = clock()!; }
 /** Seconds on the clock sounds are timed by, or null while there is no sound. */
 const clock = () => (reel ? (performance.now() - reelStart) / 1000 : ctx?.state === 'running' ? ctx.currentTime : null);
 /** The filmed run's soundtrack: battle music plus every noted effect, as stereo 16-bit samples. */
 export async function renderReel(seconds: number, rate = 48000): Promise<Int16Array> {
   const off = new OfflineAudioContext(2, Math.ceil(seconds * rate), rate);
   ctx = off as unknown as AudioContext; wire(off); battle = true;
-  for (let n = 0; n * BAR < seconds; n++) playBar(n * BAR, n);
+  for (let n = 0; reelMusic + n * BAR < seconds; n++) playBar(reelMusic + n * BAR, n);
   for (const [k, t] of reel ?? []) if (t < seconds) playSfx(k, t);
   const buf = await off.startRendering(), l = buf.getChannelData(0), r = buf.getChannelData(1), out = new Int16Array(l.length * 2);
   for (let i = 0; i < l.length; i++) { out[i * 2] = Math.max(-1, Math.min(1, l[i])) * 32767; out[i * 2 + 1] = Math.max(-1, Math.min(1, r[i])) * 32767; }

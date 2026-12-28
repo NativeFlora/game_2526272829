@@ -76,12 +76,11 @@ body.replaying #playwrap { display: block; }
 .stage .keep { right: 34px; }
 .stage:has(.pick:nth-child(6)) :is(.shopper, .keep) { bottom: 16px; } /* room for two rows of wares */
 .stage .paid { position: absolute; left: 50%; top: 50%; z-index: 7; width: 34px !important; height: 34px !important; image-rendering: pixelated; }
-/* the score card and the closing screen take the whole frame */
+/* the score card takes the whole frame */
 body.finished .clip-name { display: none; }
 body.finished > main { padding: 24px 18px 0 !important; }
 .fin { height: 850px; display: flex; flex-direction: column; align-items: center; justify-content: space-evenly; padding: 18px 20px; text-align: center;
   background: #1f1a2e; border: 5px solid #ff7f27; }
-@keyframes finIn { from { opacity: 0; transform: translateY(24px); } }
 .fin p, .fin h1 { margin: 0; font-family: var(--disp); line-height: 1.05; }
 .fin .f-tag { font-size: 26px; color: #fee761; }
 .fin .f-date { font-size: 18px; color: #b8c4da; }
@@ -100,16 +99,9 @@ body.finished > main { padding: 24px 18px 0 !important; }
 .f-build { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
 .f-build img { width: 42px; height: 42px; image-rendering: pixelated; }
 
-/* the closing screen */
-.fin.outro { justify-content: center; gap: 30px; animation: finIn .35s ease-out backwards; }
-.outro .o-door { width: 192px; height: 192px; image-rendering: pixelated; }
-.outro .o-play { padding: 18px 26px; font-size: 58px; color: #3f2631; background: #feae34; box-shadow: inset 5px 5px 0 #fee761, inset -5px -5px 0 #bd6c4a, 6px 6px 0 #000; animation: oPulse .625s ease-in-out infinite alternate; }
-@keyframes oPulse { to { transform: scale(1.05); } }
-.outro .o-at { font-size: 34px; color: #e4edf9; }
-.outro .o-at b { font-weight: 400; font-size: 54px; color: #ff9a4a; }
-.outro .o-heroes { display: flex; gap: 22px; }
-.outro .o-heroes img { width: 96px; height: 96px; image-rendering: pixelated; }
-.outro .o-sub { font-size: 22px; color: #b8c4da; }
+/* the call to play */
+.f-play { padding: 12px 20px; font-size: 26px; color: #3f2631; background: #feae34; box-shadow: inset 4px 4px 0 #fee761, inset -4px -4px 0 #bd6c4a, 5px 5px 0 #000; }
+.f-play b { font-weight: 400; }
 
 /* the build */
 .hud { display: block !important; height: 360px; margin: 0 !important; padding: 12px 14px !important; background: #1f1a2e !important; border: 5px solid #000 !important; box-shadow: none !important; }
