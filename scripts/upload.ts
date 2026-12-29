@@ -26,7 +26,7 @@ async function main() {
     status: { privacyStatus: opt.privacy, selfDeclaredMadeForKids: false, containsSyntheticMedia: false },
   };
   const auth = { Authorization: `Bearer ${await accessToken()}` }, size = video.length;
-  const open = await fetch('https://www.googleapis.com/upload/youtube/v3/videos?uploadType=resumable&part=snippet,status', { method: 'POST', body: JSON.stringify(body),
+  const open = await fetch('https://www.googleapis.com/upload/youtube/v3/videos?uploadType=resumable&part=snippet,status&notifySubscribers=false', { method: 'POST', body: JSON.stringify(body),
     headers: { ...auth, 'Content-Type': 'application/json; charset=UTF-8', 'X-Upload-Content-Type': 'video/mp4', 'X-Upload-Content-Length': String(size) } });
   const to = open.headers.get('location');
   if (!open.ok || !to) return die(`YouTube refused the upload (${open.status}): ${await open.text()}`);

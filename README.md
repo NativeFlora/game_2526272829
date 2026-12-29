@@ -91,7 +91,7 @@ npm run clip -- https://dunge.io/abc234
 1. As the Google account that owns the channel, make a [Personal mode](https://console.cloud.google.com/auth/overview/personal) project with a Web application client whose redirect URI is `https://developers.google.com/oauthplayground`, and enable the YouTube Data API v3 in it. No billing account is needed.
 2. In the [OAuth Playground](https://developers.google.com/oauthplayground/), under the gear, use that client; authorize `https://www.googleapis.com/auth/youtube.upload` and exchange the code for a refresh token.
 3. Add the repo secrets `YT_CLIENT_ID`, `YT_CLIENT_SECRET` and `YT_REFRESH_TOKEN`. Without them the job makes the clip and skips the upload.
-4. Uploads are private. To publish them, set the repo variable `YT_PRIVACY` to `public`.
+4. Uploads are private. To publish them, set the repo variable `YT_PRIVACY` to `public`. Subscribers are never notified (`notifySubscribers=false` in `scripts/upload.ts`).
 
 ## Hosting (GitHub Pages)
 
