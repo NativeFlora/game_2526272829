@@ -86,7 +86,7 @@ npm run clip -- https://dunge.io/abc234
 
 ### Daily YouTube clip
 
-`.github/workflows/clip.yml` films the previous day's best run just after 00:00 UTC and uploads it as a Short (`scripts/upload.ts`). It can also be started by hand from the Actions tab for any replay or date; the video is kept on the run's page for 14 days. One-time setup:
+`.github/workflows/clip.yml` films the previous day's best run just after 00:00 UTC and uploads it as a Short (`scripts/upload.ts`). GitHub sometimes starts scheduled jobs hours late or skips them, so it has five start times a day; once a day's clip is up, a `posted-<date>` artifact makes the later ones stop. It can also be started by hand from the Actions tab for any replay or date; the video is kept on the run's page for 14 days. One-time setup:
 
 1. As the Google account that owns the channel, make a [Personal mode](https://console.cloud.google.com/auth/overview/personal) project with a Web application client whose redirect URI is `https://developers.google.com/oauthplayground`, and enable the YouTube Data API v3 in it. No billing account is needed.
 2. In the [OAuth Playground](https://developers.google.com/oauthplayground/), under the gear, use that client; authorize `https://www.googleapis.com/auth/youtube.upload` and exchange the code for a refresh token.
