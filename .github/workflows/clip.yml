@@ -1,13 +1,19 @@
 name: Daily YouTube clip
 
 # Films yesterday's best run once its board has closed (00:00 UTC) and uploads it. Runs from the default branch only.
+# GitHub can start a scheduled run hours late or skip it, so there are several: the first to upload leaves a posted-<date>
+# artifact, and the rest see it and stop.
 on:
   schedule:
     - cron: '17 0 * * *'
+    - cron: '47 1 * * *'
+    - cron: '23 4 * * *'
+    - cron: '41 7 * * *'
+    - cron: '11 12 * * *'
   workflow_dispatch:
     inputs:
       run:
-        description: 'A replay link or code, or a date (YYYY-MM-DD). Empty: yesterday''s best run'
+        description: 'A replay link or code, or a date (YYYY-MM-DD). Empty: yesterday''s best run, unless it is already posted'
         default: ''
       upload:
         description: 'Upload it to YouTube (off: only keep the video on this page)'
@@ -16,6 +22,7 @@ on:
 
 permissions:
   contents: read
+  actions: read # to look for posted-<date>
 
 concurrency:
   group: clip
@@ -25,22 +32,38 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - id: day
+        env:
+          RUN: ${{ inputs.run }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          case "$RUN" in
+            '') day=$(date -u -d yesterday +%F) ;;
+            ????-??-??) day=$RUN ;;
+            *) exit 0 ;; # a replay link or code: no day to keep track of
+          esac
+          echo "day=$day" >> "$GITHUB_OUTPUT"
+          [ -z "$RUN" ] || exit 0 # a date typed by hand is always filmed
+          n=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=posted-$day" --jq .total_count)
+          if [ "$n" -gt 0 ]; then echo "::notice::$day is already posted"; echo 'done=true' >> "$GITHUB_OUTPUT"; fi
+      - if: steps.day.outputs.done != 'true'
+        uses: actions/checkout@v4
+      - if: steps.day.outputs.done != 'true'
+        uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
-      - run: npm ci
-      - run: sudo apt-get update && sudo apt-get install -y ffmpeg && npx playwright install --with-deps chromium
+      - if: steps.day.outputs.done != 'true'
+        run: npm ci
+      - if: steps.day.outputs.done != 'true'
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg && npx playwright install --with-deps chromium
       - id: clip
+        if: steps.day.outputs.done != 'true'
         env:
           RUN: ${{ inputs.run }}
+          DAY: ${{ steps.day.outputs.day }}
         run: |
-          case "$RUN" in
-            '') set -- top ;;
-            ????-??-??) set -- top "$RUN" ;;
-            *) set -- "$RUN" ;;
-          esac
+          if [ -n "$DAY" ]; then set -- top "$DAY"; else set -- "$RUN"; fi
           code=0; npm run clip -- "$@" --out clips/clip.mp4 || code=$?
           if [ "$code" = 3 ]; then echo '::notice::Nobody played that day, so there is no clip'; exit 0; fi
           [ "$code" = 0 ] || exit "$code"
@@ -52,7 +75,8 @@ jobs:
           name: clip
           path: clips/
           retention-days: 14
-      - if: steps.clip.outputs.made == 'true' && (github.event_name == 'schedule' || inputs.upload)
+      - id: upload
+        if: steps.clip.outputs.made == 'true' && (github.event_name == 'schedule' || inputs.upload)
         env:
           YT_CLIENT_ID: ${{ secrets.YT_CLIENT_ID }}
           YT_CLIENT_SECRET: ${{ secrets.YT_CLIENT_SECRET }}
@@ -61,3 +85,11 @@ jobs:
         run: |
           if [ -z "$YT_REFRESH_TOKEN" ]; then echo '::notice::YT_REFRESH_TOKEN not set, skipping the upload'; exit 0; fi
           npm run upload -- clips/clip.mp4 --privacy "$PRIVACY"
+          echo posted > posted.txt
+          echo 'posted=true' >> "$GITHUB_OUTPUT"
+      - if: steps.upload.outputs.posted == 'true' && steps.day.outputs.day != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: posted-${{ steps.day.outputs.day }}
+          path: posted.txt
+          retention-days: 14
