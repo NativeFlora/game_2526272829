@@ -1,8 +1,8 @@
 name: Daily YouTube clip
 
 # Films yesterday's best run once its board has closed (00:00 UTC) and uploads it. Runs from the default branch only.
-# GitHub can start a scheduled run hours late or skip it, so there are several: the first to upload leaves a posted-<date>
-# artifact, and the rest see it and stop.
+# The board Worker starts it on time (worker/src/index.ts). The schedule here is the backup, as GitHub can start scheduled
+# runs hours late or skip them. The first run to upload leaves a posted-<date> artifact, and the rest see it and stop.
 on:
   schedule:
     - cron: '17 0 * * *'

@@ -86,12 +86,13 @@ npm run clip -- https://dunge.io/abc234
 
 ### Daily YouTube clip
 
-`.github/workflows/clip.yml` films the previous day's best run just after 00:00 UTC and uploads it as a Short (`scripts/upload.ts`). GitHub sometimes starts scheduled jobs hours late or skips them, so it has five start times a day; once a day's clip is up, a `posted-<date>` artifact makes the later ones stop. It can also be started by hand from the Actions tab for any replay or date; the video is kept on the run's page for 14 days. One-time setup:
+`.github/workflows/clip.yml` films the previous day's best run just after 00:00 UTC and uploads it as a Short (`scripts/upload.ts`). The board Worker starts it (`scheduled` in `worker/src/index.ts`), and GitHub's own schedule, which can be hours late, is the backup. Once a day's clip is up, a `posted-<date>` artifact makes the later starts stop. It can also be started by hand from the Actions tab for any replay or date; the video is kept on the run's page for 14 days. One-time setup:
 
 1. As the Google account that owns the channel, make a [Personal mode](https://console.cloud.google.com/auth/overview/personal) project with a Web application client whose redirect URI is `https://developers.google.com/oauthplayground`, and enable the YouTube Data API v3 in it. No billing account is needed.
 2. In the [OAuth Playground](https://developers.google.com/oauthplayground/), under the gear, use that client; authorize `https://www.googleapis.com/auth/youtube.upload` and exchange the code for a refresh token.
 3. Add the repo secrets `YT_CLIENT_ID`, `YT_CLIENT_SECRET` and `YT_REFRESH_TOKEN`. Without them the job makes the clip and skips the upload.
 4. Uploads are private. To publish them, set the repo variable `YT_PRIVACY` to `public`. Subscribers are never notified (`notifySubscribers=false` in `scripts/upload.ts`).
+5. Give the board Worker a secret `CLIP_GITHUB_TOKEN` (Cloudflare dashboard, `dunge-io-board` > Settings > Variables and Secrets): a fine-grained GitHub token for this repo only, with Actions read and write. Without it only GitHub's schedule starts the job.
 
 ## Hosting (GitHub Pages)
 
