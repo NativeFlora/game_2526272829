@@ -969,10 +969,12 @@ const eliteWord = ([k, n]: [string, number]) => `${k === 'mark' ? 'Marked' : STA
 
 // ---------- battle ----------
 interface Pop { i: number; text: string; c: string; col?: string; big?: boolean }
-interface Frame { refl?: boolean; intro?: boolean; aim?: number; lunge?: number; flash?: number[]; pops?: Pop[]; banner?: [string, string]; dying?: number; heroDead?: boolean; cast?: boolean }
+interface Frame { refl?: boolean; intro?: boolean; aim?: number; lunge?: number; flash?: number[]; pops?: Pop[]; banner?: [string, string]; dying?: number; heroDead?: boolean; cast?: boolean; by?: number } // by: who casts or reflects, -1 you (default) or 0 the other hero (vs)
 let gone = new Set<number>();
 let shownKills = 0;
 let bFoes: Foe[] = [];
+/** vs: the other hero's run, whose pets and skeletons stand on their side. Null in the dungeon. */
+let rival: Run | null = null;
 const byId = (id: string) => document.getElementById(id);
 
 function controls() {
@@ -980,18 +982,20 @@ function controls() {
     <span class="sp"></span><button class="pbtn" data-bact="pause" title="Space">${paused ? '▶ Play' : '❚❚ Pause'}</button><button data-bact="skip" title="Enter">Skip ▸▸</button>${watching ? '<button data-bact="stop">Stop replay</button>' : ''}</div>`;
 }
 function refreshCtl() { screen.querySelectorAll<HTMLElement>('[data-bact^="speed:"]').forEach(b => b.classList.toggle('on', b.dataset.bact === `speed:${speed}`)); screen.style.setProperty('--t', `${Math.round(160 / speed)}ms`); }
+/** The one foe is another player's hero: they cast, heal and fall exactly as you do. */
+const isDuel = () => !!bFoes[0]?.kind.startsWith('hero:');
 function setupArena(foes: Foe[], ev: Ev) {
   bFoes = [...foes]; hudBase = null;
-  const duel = foes[0].kind.startsWith('hero:'), boss = foes[0].boss && !duel; // a vs opponent is hero-sized
+  const duel = isDuel(), boss = foes[0].boss && !duel; // a vs opponent is hero-sized
   const tag = duel ? `Round ${ev.room} of ${VS_ROUNDS}` : (watching ? 'Replay · ' : '') + (ev.room > DAILY_ROOMS ? `Room ${ev.room} · infinite` : `Room ${ev.room} of ${DAILY_ROOMS}`);
   screen.className = 'arena' + (boss ? ' bossfight' : '');
   screen.innerHTML = `
   <div class="a-top"><span class="a-tag">${h(tag)}</span>${duel ? '' : `<span class="a-kills">kills <b id="a-k">${shownKills}</b></span>`}</div>
   <div class="stage" id="a-stage" data-bact="pause"><div class="pausemark">❚❚ Paused</div>
     <div class="torch l"></div><div class="torch r"></div>
-    <div class="side h"><div class="unit" id="u-1"><img class="spr" src="${heroImg()}" alt=""><i class="shadow"></i>${director ? '<div class="nm"><div class="bar"><i id="a-hbar"></i></div></div>' : ''}</div><div class="allies" id="a-al"></div><div class="pets" id="a-pets">${petsOf(view.run).map(([id, src, nm]) => `<div class="pet" id="pet-${h(id.replace(':', '-'))}" data-tip="${h(nm)} (pet)"><img class="spr" src="${src}" alt=""></div>`).join('')}</div></div>
-    <div class="side f n${foes.length}">${foes.map((fo, i) => `<div class="unit foe${boss ? ' big' : ''}${fo.elite ? ' elite' : ''}" id="u${i}">
-      <div class="nm"><span>${h(fo.name)}</span><div class="bar"><i></i></div><div class="badges" id="bd${i}"></div></div><img class="spr${fo.kind.startsWith('hero:') ? ' champ' : ''}" src="${foeSprite(fo)}" alt=""><i class="shadow"></i></div>`).join('')}</div>
+    <div class="side h"><div class="unit" id="u-1"><img class="spr" src="${heroImg()}" alt=""><i class="shadow"></i>${director ? '<div class="nm"><div class="bar"><i id="a-hbar"></i></div></div>' : ''}</div><div class="allies" id="a-al"></div><div class="pets" id="a-pets">${petsHtml(view.run)}</div></div>
+    <div class="side f n${foes.length}${duel ? ' duel' : ''}">${foes.map((fo, i) => `<div class="unit foe${boss ? ' big' : ''}${fo.elite ? ' elite' : ''}" id="u${i}">
+      <div class="nm"><span>${h(fo.name)}</span><div class="bar"><i></i></div><div class="badges" id="bd${i}"></div></div><img class="spr${fo.kind.startsWith('hero:') ? ' champ' : ''}" src="${foeSprite(fo)}" alt=""><i class="shadow"></i></div>`).join('')}${duel ? `<div class="allies" id="f-al"></div><div class="pets" id="f-pets">${rival ? petsHtml(rival) : ''}</div>` : ''}</div>
     <div class="banner" id="a-ban"></div>
   </div>
   <div class="hud"><div class="who">${img(heroImg(), 'px sm char')}<b>${h(view.name)}</b><span class="mute small">${h(view.run.day.cls.name)}</span>${lvTag(view.run)}</div>
@@ -1014,7 +1018,7 @@ function addUnit(fo: Foe) {
 /** Too many foes for the room? Keep their size and overlap them like a crowd, staggered so names stay readable. */
 function fitArena(reset = false) {
   const stage = byId('a-stage'), side = stage?.querySelector<HTMLElement>('.side.f'); if (!stage || !side) return;
-  const units = [...side.querySelectorAll<HTMLElement>('.unit')];
+  const units = [...side.querySelectorAll<HTMLElement>('.unit.foe')];
   if (reset) { side.classList.remove('crowd'); units.forEach(u => (u.style.marginLeft = '')); }
   // checked before any measuring: reading a box forces a layout, and this runs on every battle step
   if (side.classList.contains('crowd') || units.length < 2) return;
@@ -1030,28 +1034,29 @@ function fitArena(reset = false) {
 }
 addEventListener('resize', () => { if (mode === 'battle') fitArena(true); });
 /** The hero's side unit an event is about: one of your skeletons when it acts or is hit, else the hero. */
-let curAlly: number | undefined;
+let curAlly: number | undefined, curFoeAlly: number | undefined; // curFoeAlly: the other hero's (vs)
 const heroUnit = () => (curAlly !== undefined && byId('al' + curAlly)) || byId('u-1');
-const unitOf = (i: number) => (i === -1 ? heroUnit() : byId('u' + i));
+const unitOf = (i: number) => (i === -1 ? heroUnit() : (i === 0 && curFoeAlly !== undefined && byId('fal' + curFoeAlly)) || byId('u' + i));
 /** Pets stand beside you in the arena. They act on their own and can't be targeted. [id, sprite, name] */
 function petsOf(r: Run): [string, string, string][] {
   const out: [string, string, string][] = [...r.owned.items, ...r.owned.skills].filter(id => PETS.has(id)).map(id => { const m = modById(id); return [id, isItem(m) ? itemSprite(id) : skillSprite(id), m.name]; });
   if (r.day.cls.fx?.some(f => f.say)) out.unshift([`cls:${r.day.cls.id}`, r.day.cls.id === 'druid' ? itemSprite('wolf') : itemSprite('fireflask'), r.day.cls.id === 'druid' ? 'Wolf' : 'Flask']);
   return out;
 }
+const petsHtml = (r: Run) => petsOf(r).map(([id, src, nm]) => `<div class="pet" data-pet="${h(id)}" data-tip="${h(nm)} (pet)"><img class="spr" src="${src}" alt=""></div>`).join('');
 /** The pet acting in this event hops. */
-function drawPets(pet?: string) {
-  document.querySelectorAll<HTMLElement>('#a-pets .pet').forEach(p => p.classList.toggle('act', !!pet && p.id === `pet-${pet.replace(':', '-')}`));
+function drawPets(pet?: string, box = 'a-pets') {
+  document.querySelectorAll<HTMLElement>(`#${box} .pet`).forEach(p => p.classList.toggle('act', !!pet && p.dataset.pet === pet));
 }
 /** Your skeletons stand in front of you (Necromancer): one unit each, with an HP bar; crumbled ones fade out. */
-function drawAllies(al?: string) {
-  const box = byId('a-al'); if (!box) return;
+function drawAllies(al?: string, side: 'a' | 'f' = 'a') {
+  const box = byId(side + '-al'), id = side === 'a' ? 'al' : 'fal'; if (!box) return;
   const list = (al ?? '').split(' ').filter(Boolean).map(x => x.split('/').map(Number));
   list.forEach(([hp, max], k) => {
-    let u = byId('al' + k);
+    let u = byId(id + k);
     if (!u) {
-      box.insertAdjacentHTML('beforeend', `<div class="unit ally" id="al${k}"><div class="nm"><span>Skeleton</span><div class="bar"><i></i></div></div><img class="spr" src="${monsterSprite('skeleton')}" alt=""><i class="shadow"></i></div>`);
-      u = byId('al' + k)!;
+      box.insertAdjacentHTML('beforeend', `<div class="unit ally" id="${id}${k}"><div class="nm"><span>Skeleton</span><div class="bar"><i></i></div></div><img class="spr" src="${monsterSprite('skeleton')}" alt=""><i class="shadow"></i></div>`);
+      u = byId(id + k)!;
     }
     (u.querySelector('.bar i') as HTMLElement).style.width = `${Math.max(0, (hp / Math.max(1, max)) * 100)}%`;
     u.classList.toggle('gone', hp <= 0);
@@ -1077,15 +1082,19 @@ function drawBattle(ev: Ev, f: Frame, log: string[]) {
   drawAllies(ev.al);
   drawPets(ev.pet);
   curAlly = ev.ally !== undefined && ev.al ? ev.ally : undefined;
-  const hu = heroUnit()!, allyOn = hu !== hero;
-  hero.className = ['unit', f.cast && !allyOn ? 'cast' : '', f.refl ? 'refl' : '', f.flash?.includes(-1) && !allyOn ? 'hit' : '', f.heroDead ? 'dead' : '', f.aim === -1 && f.lunge !== undefined && !allyOn ? 'aimed' : ''].join(' ');
+  drawAllies(ev.foe?.al, 'f'); drawPets(ev.foe?.pet, 'f-pets');
+  curFoeAlly = ev.foe?.ally;
+  const hu = heroUnit()!, allyOn = hu !== hero, duel = isDuel(), by = f.by ?? -1;
+  hero.className = ['unit', f.cast && by === -1 && !allyOn ? 'cast' : '', f.refl && by === -1 ? 'refl' : '', f.flash?.includes(-1) && !allyOn ? 'hit' : '', f.heroDead ? 'dead' : '', f.aim === -1 && f.lunge !== undefined && !allyOn ? 'aimed' : ''].join(' ');
   document.querySelectorAll<HTMLElement>('.unit.ally').forEach(u => { u.style.transform = ''; u.classList.remove('hit', 'aimed'); });
   if (allyOn) { if (f.flash?.includes(-1)) hu.classList.add('hit'); if (f.aim === -1 && f.lunge !== undefined) hu.classList.add('aimed'); }
   bFoes.forEach((fo, i) => {
     const u = byId('u' + i); if (!u) return;
-    u.className = ['unit foe', fo.boss && !fo.kind.startsWith('hero:') ? 'big' : '', gone.has(i) ? 'gone' : '', f.dying === i ? 'dying' : '', f.flash?.includes(i) ? 'hit' : '', f.aim === i && f.lunge !== undefined ? 'aimed' : ''].join(' ');
+    const acts = duel && by === i; // the other hero casts as you do, and falls as you do
+    u.className = ['unit foe', fo.boss && !duel ? 'big' : '', duel ? (gone.has(i) || f.dying === i ? 'dead' : '') : gone.has(i) ? 'gone' : f.dying === i ? 'dying' : '',
+      f.cast && acts && curFoeAlly === undefined ? 'cast' : '', f.refl && acts ? 'refl' : '', f.flash?.includes(i) ? 'hit' : '', f.aim === i && f.lunge !== undefined ? 'aimed' : ''].join(' ');
     (u.querySelector('.bar i') as HTMLElement).style.width = `${Math.max(0, (ev.foes[i] / fo.maxHp) * 100)}%`;
-    const bd = byId('bd' + i); if (bd) bd.innerHTML = badgeHtml(ev.fs?.[i] ?? '');
+    const bd = byId('bd' + i); if (bd) bd.innerHTML = badgeHtml(ev.fs?.[i] ?? '') + (ev.foe ? heroBadgeHtml(ev.foe.hs, bFoes[0].name) : '');
   });
   // the attacker leaps most of the way to its target, so it's obvious who is hit
   [-1, ...bFoes.map((_, i) => i)].forEach(i => { const u = byId(i === -1 ? 'u-1' : 'u' + i); if (u) u.style.transform = ''; });
@@ -1103,7 +1112,7 @@ function drawBattle(ev: Ev, f: Frame, log: string[]) {
   { const b = byId('a-hbar'); if (b) b.style.width = `${Math.max(0, (ev.hp / Math.max(1, ev.maxHp)) * 100)}%`; }
   byId('a-mp')!.innerHTML = meter('MP', ev.mp, ev.maxMp, 'mp');
   const toks = (ev.hs ?? '').split(' ').filter(Boolean), isStat = (t: string) => /^(atk|def|mag|res|spd)[+-]/.test(t);
-  byId('a-hs')!.innerHTML = heroBadgeHtml(toks.filter(t => !isStat(t)).join(' '));
+  byId('a-hs')!.innerHTML = heroBadgeHtml(toks.filter(t => !isStat(t)).join(' ')) + (ev.foe ? badgeHtml(ev.foe.on, true) : '');
   byId('a-st')!.innerHTML = hudStats(toks.filter(isStat));
   { const k = byId('a-k'); if (k) k.textContent = String(shownKills); }
   const ban = byId('a-ban')!;
@@ -1137,10 +1146,11 @@ function hudStats(changes: string[]) {
   const cell = (k: string, label: string, v: number, sign = false) => { const x = d[k] ?? 0, n = v + x; return `<span class="${x > 0 ? 'up' : x < 0 ? 'dn' : ''}"><i>${label}</i>${sign && n > 0 ? '+' : ''}${n}</span>`; };
   return cell('atk', 'ATK', b.atk) + cell('def', 'DEF', b.def) + cell('mag', 'MAG', b.mag) + cell('spd', 'SPD', b.spd) + cell('crit', 'Crit', b.crit, true) + cell('evade', 'Evade', b.evade, true);
 }
-function heroBadgeHtml(hs: string) {
+/** who: whose badges, when they aren't yours (vs). */
+function heroBadgeHtml(hs: string, who = '') {
   return hs.split(' ').filter(Boolean).map(t => {
     const k = t.match(/^[a-z]+/)![0], n = t.slice(k.length), b = HERO_BADGE[k];
-    return b ? `<b class="bdg" style="--bc:${b[1]}" data-tip="${h(b[2])}">${b[0]}${n}</b>` : '';
+    return b ? `<b class="bdg" style="--bc:${b[1]}" data-tip="${h((who ? `On ${who}. ` : '') + b[2])}">${b[0]}${n}</b>` : '';
   }).join('');
 }
 /** Tiny icons of everything the hero carries: items, skills, spells. */
@@ -1160,12 +1170,13 @@ function kitHtml(r: Run) {
   const any = r.owned.items.length + r.owned.skills.length;
   return `<div class="kit">${ability}${boons}${any ? list(r.owned.items, 'it') + list(skills, 'sk') + list(spells, 'sp') : boons ? '' : '<span class="mute small">empty-handed</span>'}</div>`;
 }
-function badgeHtml(fs: string) {
+/** Conditions on a foe, or (you, vs only) the ones the other hero put on you. */
+function badgeHtml(fs: string, you = false) {
   return fs.split(' ').filter(Boolean).map(t => {
-    if (t === 'frozen') return '<b class="bdg" style="--bc:#8ae0ff" data-tip="Frozen: skips its next turn; your next hit deals crit damage.">🧊</b>';
+    if (t === 'frozen') return `<b class="bdg" style="--bc:#8ae0ff" data-tip="${you ? 'Frozen: you skip your next turn; the next hit on you deals crit damage.' : 'Frozen: skips its next turn; your next hit deals crit damage.'}">🧊</b>`;
     const w = /^(atk|def|mag|res|spd)-(\d+)$/.exec(t);
     if (w) return `<b class="bdg" style="--bc:#ff9a5a" data-tip="${h(`${w[1].toUpperCase()} lowered by ${w[2]} this battle.`)}">▼${w[1].toUpperCase()}${w[2]}</b>`;
-    if (t === 'blind') return '<b class="bdg" style="--bc:#c6addf" data-tip="Blinded by steam: its next attack misses.">💨</b>';
+    if (t === 'blind') return `<b class="bdg" style="--bc:#c6addf" data-tip="Blinded by steam: ${you ? 'your' : 'its'} next attack misses.">💨</b>`;
     const k = t.replace(/\d+$/, '') as Status, n = t.slice(k.length);
     const info = STATUS_INFO[k]; return info ? `<b class="bdg" style="--bc:${info.color}" data-tip="${info.name} ${n}: ${h(STATUS_SHORT[k] ?? info.desc)}">${info.icon}${n}</b>` : '';
   }).join('');
@@ -1182,17 +1193,17 @@ function setPaused(p: boolean) {
 }
 
 /** Spell and reflect effects over the arena (src/fx.ts); nothing while skipping. */
-function fxBeam(sp: string, targets: number[]) {
-  const st = byId('a-stage'), hero = byId('u-1'); if (skip || !st || !hero) return;
+function fxBeam(sp: string, targets: number[], by = -1) {
+  const st = byId('a-stage'), hero = byId('u' + by); if (skip || !st || !hero) return;
   spellBeam(st, hero, targets.map(i => byId('u' + i)).filter((u): u is HTMLElement => !!u), sp, Math.max(240, 620 / speed));
 }
-function fxRefl(target: number, all: number[] = []) {
-  const st = byId('a-stage'), hero = byId('u-1'); if (skip || !st || !hero) return;
+function fxRefl(target: number, all: number[] = [], by = -1) {
+  const st = byId('a-stage'), hero = byId('u' + by); if (skip || !st || !hero) return;
   const ms = Math.max(240, 560 / speed);
   if (target === -2) { all.forEach(i => retaliate(st, hero, byId('u' + i), ms)); return; }
   retaliate(st, hero, byId('u' + target), ms);
 }
-function castGlow(sp?: string) { byId('u-1')?.style.setProperty('--cc', sp ? spellRamp(sp)[2] : '#b49bff'); }
+function castGlow(sp?: string, by = -1) { byId('u' + by)?.style.setProperty('--cc', sp ? spellRamp(sp)[2] : '#b49bff'); }
 
 /** Animate one battle. Returns false if interrupted. */
 async function animate(my: number, events: Ev[], foes: Foe[]): Promise<boolean> {
@@ -1206,6 +1217,10 @@ async function animate(my: number, events: Ev[], foes: Foe[]): Promise<boolean> 
   for (const ev of events) {
     if (my !== token) return false;
     if (ev.msg) { log.push(ev.msg); if (watching && ev.kind !== 'room') rlAdd(ev.msg); }
+    // by: the hero behind this event. In vs the other hero (0) gets every animation you (-1) do; in the dungeon only you cast.
+    const duel = isDuel(), by = duel && ev.actor === 0 ? 0 : -1, hero = ev.actor === by;
+    const ally = by === 0 ? ev.foe?.ally : ev.ally;
+    const everyone = () => (by === 0 ? [-1] : ev.foes.map((_, i) => i).filter(i => !gone.has(i)));
     switch (ev.kind) {
       case 'room':
         if (watching) { rlAdd(ev.room > DAILY_ROOMS ? `Room ${ev.room} · infinite` : `Room ${ev.room} of ${DAILY_ROOMS}`, 'rh'); if (ev.msg) rlAdd(ev.msg); }
@@ -1213,38 +1228,38 @@ async function animate(my: number, events: Ev[], foes: Foe[]): Promise<boolean> 
         show(ev, { intro: true, banner: [foes[0].boss ? foes[0].name : `Room ${ev.room}`, foes[0].boss ? 'bs' : 'y'] });
         await sleep(900); show(ev); await sleep(300); break;
       case 'cast':
-        if (ev.target < 0) { castGlow(ev.sp); show(ev, { cast: true }); await sleep(260); break; }
+        if (duel ? ev.target === by : ev.target < 0) { castGlow(ev.sp, by); show(ev, { cast: true, by }); await sleep(260); break; }
       // fall through
       case 'hit': case 'crit': {
-        if (ev.refl && ev.actor === -1 && ev.target >= 0) { // thorns, mirror, spikes, martyr: the blow bounces back
-          sfx('block'); fxRefl(ev.target);
-          show(ev, { refl: true, flash: [ev.target], pops: [{ i: ev.target, text: `↩${ev.amt}`, c: 'rf' }] }); await sleep(360); show(ev); await sleep(100); break;
+        if (ev.refl && hero && ev.target !== by) { // thorns, mirror, spikes, martyr: the blow bounces back
+          sfx('block'); fxRefl(ev.target, [], by);
+          show(ev, { refl: true, by, flash: [ev.target], pops: [{ i: ev.target, text: `↩${ev.amt}`, c: 'rf' }] }); await sleep(360); show(ev); await sleep(100); break;
         }
-        if (ev.sp && ev.actor === -1 && ev.target >= 0) { // a spell: the beam flies first, then it lands
-          sfx('spell'); castGlow(ev.sp); fxBeam(ev.sp, [ev.target]);
-          show(ev, { cast: true }); await sleep(170);
-          show(ev, { cast: true, flash: [ev.target], pops: [{ i: ev.target, text: `${ev.amt}`, c: 'p', col: spellRamp(ev.sp)[2] }] }); await sleep(300);
+        if (ev.sp && hero && ev.target !== by) { // a spell: the beam flies first, then it lands
+          sfx('spell'); castGlow(ev.sp, by); fxBeam(ev.sp, [ev.target], by);
+          show(ev, { cast: true, by }); await sleep(170);
+          show(ev, { cast: true, by, flash: [ev.target], pops: [{ i: ev.target, text: `${ev.amt}`, c: 'p', col: spellRamp(ev.sp)[2] }] }); await sleep(300);
           show(ev); await sleep(120); break;
         }
         const crit = ev.kind === 'crit', spell = ev.kind === 'cast';
         const pop: Pop = { i: ev.target, text: `${ev.amt}${crit ? '!' : ''}`, c: crit ? 'y' : ev.magic ? 'p' : 'r' };
         const self = ev.actor === ev.target;
         sfx(crit ? 'crit' : spell ? 'spell' : ev.target === -1 ? 'hurt' : 'hit');
-        const melee = ev.ally !== undefined || !(self || (spell && ev.actor === -1)); // a skeleton walks up and slashes
-        show(ev, { lunge: melee ? ev.actor : undefined, aim: ev.target, cast: spell && ev.actor === -1 && ev.ally === undefined, flash: [ev.target], pops: [pop] });
+        const melee = ally !== undefined || !(self || (spell && hero)); // a skeleton walks up and slashes
+        show(ev, { lunge: melee ? ev.actor : undefined, aim: ev.target, cast: spell && hero && ally === undefined, by, flash: [ev.target], pops: [pop] });
         await sleep(crit || spell ? 380 : 270);
         show(ev); await sleep(140); break;
       }
       case 'spell': {
-        const idx = ev.foes.map((_, i) => i).filter(i => !gone.has(i));
+        const idx = everyone();
         sfx(ev.el === 'react' ? 'react' : 'spell');
-        if (ev.refl) fxRefl(-2, idx);
-        else if (ev.sp) { castGlow(ev.sp); fxBeam(ev.sp, idx); show(ev, { cast: true }); await sleep(200); }
-        show(ev, { cast: !ev.refl && ev.el !== 'react' && ev.el !== 'shock', refl: ev.refl, flash: idx, pops: idx.map(i => ({ i, text: `${ev.amt}`, c: ev.magic ? 'p' : 'c', col: elCol(ev.el) })) }); await sleep(480); show(ev); await sleep(120); break;
+        if (ev.refl) fxRefl(-2, idx, by);
+        else if (ev.sp) { castGlow(ev.sp, by); fxBeam(ev.sp, idx, by); show(ev, { cast: true, by }); await sleep(200); }
+        show(ev, { cast: !ev.refl && ev.el !== 'react' && ev.el !== 'shock', by, refl: ev.refl, flash: idx, pops: idx.map(i => ({ i, text: `${ev.amt}`, c: ev.magic ? 'p' : 'c', col: elCol(ev.el) })) }); await sleep(480); show(ev); await sleep(120); break;
       }
       case 'status': {
         if (ev.add) addUnit(ev.add);
-        const idx = ev.target === -2 ? ev.foes.map((_, i) => i).filter(i => !gone.has(i)) : [ev.target];
+        const idx = ev.target === -2 ? everyone() : [ev.target];
         sfx('status');
         const icon = ev.el && ev.el in STATUS_INFO ? STATUS_INFO[ev.el as Status].icon : ev.el === 'gold' ? '🪙' : ev.el === 'debuff' ? '▼' : '↑';
         show(ev, { pops: idx.map(i => ({ i, text: `${icon}${ev.amt || ''}`, c: 'st', col: elCol(ev.el) })) }); await sleep(230); break;
@@ -1254,28 +1269,38 @@ async function animate(my: number, events: Ev[], foes: Foe[]): Promise<boolean> 
       case 'react':
         sfx('react'); show(ev, { flash: ev.amt ? [ev.target] : [], pops: [{ i: ev.target, text: ev.msg.split('!')[0].split(' on ')[0] + (ev.amt ? ` ${ev.amt}` : ''), c: 'st', col: elCol(ev.el), big: true }] }); await sleep(520); show(ev); await sleep(80); break;
       case 'gold':
-        sfx('gold'); show(ev, { pops: [{ i: -1, text: `+${ev.amt} gold`, c: 'st', col: '#ffd84a' }] }); await sleep(260); break;
+        sfx('gold'); show(ev, { pops: [{ i: by, text: `+${ev.amt} gold`, c: 'st', col: '#ffd84a' }] }); await sleep(260); break;
       case 'fheal':
         sfx('heal'); show(ev, { pops: [{ i: ev.target, text: `+${ev.amt}`, c: 'g' }] }); await sleep(ev.magic ? 380 : 200); break;
       case 'shield':
-        sfx('shield'); show(ev, { cast: true, pops: [{ i: -1, text: `+${ev.amt} shield`, c: 'c' }] }); await sleep(420); break;
+        sfx('shield'); show(ev, { cast: true, by, pops: [{ i: by, text: `+${ev.amt} shield`, c: 'c' }] }); await sleep(420); break;
       case 'miss': case 'block':
         if (ev.ally !== undefined && ev.actor >= 0) { // a foe's blow lands on one of your skeletons
           sfx('hit'); show(ev, { lunge: ev.actor, aim: -1, flash: [-1], pops: [{ i: -1, text: `${ev.amt}`, c: ev.magic ? 'p' : 'r' }] }); await sleep(270); show(ev); await sleep(100); break;
         }
+        if (duel && ev.actor === ev.target) { // frozen or blinded: the turn is lost
+          sfx('miss'); show(ev, { pops: [{ i: ev.target, text: ev.el === 'chill' ? 'frozen' : 'miss', c: 'c' }] }); await sleep(370); break;
+        }
+        if (ev.foe?.how && !['hit', 'crit'].includes(ev.foe.how) && ally === undefined) { // stopped short, but not a weapon blow: nobody leaps
+          sfx(ev.sp ? 'spell' : ev.kind); if (ev.sp) { castGlow(ev.sp, by); fxBeam(ev.sp, [ev.target], by); } else if (ev.refl) fxRefl(ev.target, [], by);
+          show(ev, { cast: !ev.refl, refl: ev.refl, by }); await sleep(170);
+          show(ev, { cast: !ev.refl, refl: ev.refl, by, pops: [{ i: ev.target, text: ev.kind, c: 'c' }] }); await sleep(300); show(ev); await sleep(100); break;
+        }
         sfx(ev.kind); show(ev, { lunge: ev.actor === ev.target ? undefined : ev.actor, aim: ev.target, pops: [{ i: ev.actor === -1 ? ev.target : -1, text: ev.kind === 'miss' ? 'miss' : 'block', c: 'c' }] }); await sleep(270); show(ev); await sleep(100); break;
       case 'heal':
         if (!ev.msg) { show(ev); break; }
-        sfx('heal'); show(ev, { pops: [{ i: -1, text: `+${ev.amt}`, c: 'g' }] }); await sleep(350); break;
+        sfx('heal'); show(ev, { pops: [{ i: by, text: `+${ev.amt}`, c: 'g' }] }); await sleep(350); break;
       case 'revive':
-        sfx('revive'); show(ev, { banner: ['Revived', 'y'], pops: [{ i: -1, text: `+${ev.amt}`, c: 'g' }] }); await sleep(800); break;
+        sfx('revive'); show(ev, { banner: [by === 0 ? `${foes[0].name} revives` : 'Revived', by === 0 ? 'r' : 'y'], pops: [{ i: by, text: `+${ev.amt}`, c: 'g' }] }); await sleep(800); break;
       case 'kill':
         shownKills++; sfx('kill');
         show(ev, { dying: ev.target }); await sleep(260); gone.add(ev.target); show(ev); await sleep(120); break;
       case 'clear':
+        if (duel && ev.foes[0] <= 0) gone.add(0);
         sfx('clear'); show(ev, { banner: [duelBanner?.[0] ?? 'Victory', 'g'] }); await sleep(1000); break;
       case 'death':
-        sfx('death'); show(ev, { heroDead: true, banner: [duelBanner?.[1] ?? 'You died', 'r'] }); await sleep(1600); break;
+        if (duel && ev.foes[0] <= 0) gone.add(0);
+        sfx('death'); show(ev, { heroDead: !duel || ev.hp <= 0, banner: [duelBanner?.[1] ?? 'You died', 'r'] }); await sleep(1600); break;
     }
   }
   return my === token;
@@ -1849,7 +1874,7 @@ async function vsRound(k: number) {
   const p = vs!.play!, me = vsMe(), r = p.rounds[k - 1];
   const my = ++token;
   duelBanner = vsBanner(r, me);
-  view = { run: me === 0 ? p.ra : p.rb, name };
+  view = { run: me === 0 ? p.ra : p.rb, name }; rival = me === 0 ? p.rb : p.ra;
   mode = 'battle'; hover = ''; render(); window.scrollTo(0, 0);
   const v = me === 0 ? r.a : r.b;
   const done = await animate(my, v.events, v.foes);
@@ -1866,7 +1891,7 @@ async function vsWatch(k: number) {
   const p = vs?.play; if (!p || !p.rounds[k - 1]) return;
   const me = vsMe(), r = p.rounds[k - 1], my = ++token;
   duelBanner = vsBanner(r, me);
-  mode = 'battle'; view = { run: me === 0 ? p.ra : p.rb, name }; render(); window.scrollTo(0, 0);
+  mode = 'battle'; view = { run: me === 0 ? p.ra : p.rb, name }; rival = me === 0 ? p.rb : p.ra; render(); window.scrollTo(0, 0);
   const v = me === 0 ? r.a : r.b;
   await animate(my, v.events, v.foes);
   duelBanner = null;

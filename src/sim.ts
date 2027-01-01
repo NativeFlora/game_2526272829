@@ -1,3 +1,4 @@
+import { seenBy, THEM, Snap, Tape } from './vsview';
 import {
   BASE, BOSSES, ITEMS, MONSTERS, SHOP_SIZE, SKILLS, BUDGET, DAILY_ROOMS, BOSS_NAMES, BOSS_EPITHETS, PRICE_SWING, SPELLS, SCORE,
   CLASSES, THEMES, MINIONS, purse, procs, Mod, Stats, Flag, MonsterType, Ability, Spell, HeroClass, Fx, Spec, Status, Act, Who, Src,
@@ -239,6 +240,8 @@ export interface Ev {
   al?: string;      // your allies (skeletons) as 'hp/max hp/max', once any has been raised (animation only)
   ally?: number;    // the ally acting, or being hit, in this event (animation only)
   pet?: string;     // the pet acting in this event: its item or skill id, or cls:<class> (animation only)
+  /** vs only: the other hero's side of the same moment. hs: their badges; on: conditions they put on you; al, ally, pet: as above, theirs; how: what a blocked or evaded blow was. */
+  foe?: { hs: string; on: string; al?: string; ally?: number; pet?: string; how?: EvKind };
 }
 
 export type Choice = 'loot' | 'purse' | 'heal' | 'all' | 'skip' | 'rise'; // 'all' after a boss; 'skip' kept for old replays; 'rise': the Lich died here and rose again
@@ -391,12 +394,14 @@ export type DmgMode = 'phys' | 'magic' | 'true' | 'dot';
 /** One hero's side of a vs fight, as the other hero's battle sees it. */
 export interface PvpSide {
   hp(): number; stat(k: 'atk' | 'def' | 'mag' | 'spd'): number;
-  /** Take a blow the other hero dealt (their side already took off your DEF). raw: no defence at all. Returns HP lost. */
-  receive(d: number, mode: DmgMode, raw?: boolean): number;
+  /** Take a blow the other hero dealt (their side already took off your DEF). raw: no defence at all. blow: its number on the tape. Returns HP lost. */
+  receive(d: number, mode: DmgMode, raw?: boolean, blow?: number): number;
   heal(h: number): void;
+  /** How this hero stands now, for the other player's screen. */
+  snap(): Snap;
 }
 /** The other hero, as a foe in your battle. side is filled in once both battles exist. */
-export interface PvpOpp { name: string; cls: string; hp0: number; maxHp: number; stats: Stats; link: { side: PvpSide | null } }
+export interface PvpOpp { name: string; cls: string; hp0: number; maxHp: number; stats: Stats; link: { side: PvpSide | null }; seat: 0 | 1; tape: Tape }
 function pvpFoe(p: PvpOpp): Foe {
   const o = () => p.link.side;
   const off = { atk: 0, def: 0, mag: 0, spd: 0 }; // what pets and gear took off this foe
@@ -428,9 +433,10 @@ export function pvpFight(ra: Run, rb: Run, na: string, nb: string, record = true
   const sa = heroStats(ra.day, ra.owned).stats, sb = heroStats(rb.day, rb.owned).stats;
   const la: { side: PvpSide | null } = { side: null }, lb: { side: PvpSide | null } = { side: null };
   const n = ra.room + 1;
+  const tape: Tape = { rows: [], blows: 0 };
   const who = (r: Run) => CLASSES.find(c => c.id === r.cls)?.name ?? 'hero';
-  const A = battle(ra, record, { intro: `Round ${n}. ${nb} the ${who(rb)} squares up to you!`, pvp: { name: nb, cls: rb.cls, hp0: sb.maxHp - rb.lost, maxHp: sb.maxHp, stats: sb, link: lb } });
-  const B = battle(rb, record, { intro: `Round ${n}. ${na} the ${who(ra)} squares up to you!`, pvp: { name: na, cls: ra.cls, hp0: sa.maxHp - ra.lost, maxHp: sa.maxHp, stats: sa, link: la } });
+  const A = battle(ra, record, { intro: `Round ${n}. ${nb} the ${who(rb)} squares up to you!`, pvp: { seat: 0, tape, name: THEM, cls: rb.cls, hp0: sb.maxHp - rb.lost, maxHp: sb.maxHp, stats: sb, link: lb } });
+  const B = battle(rb, record, { intro: `Round ${n}. ${na} the ${who(ra)} squares up to you!`, pvp: { seat: 1, tape, name: THEM, cls: ra.cls, hp0: sa.maxHp - ra.lost, maxHp: sa.maxHp, stats: sa, link: la } });
   la.side = A.vs.side; lb.side = B.vs.side;
   const T = [A, B];
   const up = (x: number) => T[x].vs.hpNow() > 0;
@@ -479,7 +485,8 @@ export function pvpFight(ra: Run, rb: Run, na: string, nb: string, record = true
     if (hp > 0 && winner === x && st.rest > 0) r.lost = Math.max(0, r.lost - st.rest); // the winner rests as after a room
     r.mpLost = 0; // MP refills between rounds
   });
-  return { a: { events: A.events, foes: A.start }, b: { events: B.events, foes: B.start }, winner, rounds: Math.min(rounds, PVP_ROUNDS), timeout, left: [lf(0), lf(1)] };
+  const view = (v: 0 | 1) => ({ events: record ? seenBy(v, tape, names) : [], foes: T[v].start.map(f => ({ ...f, name: names[1 - v] })) });
+  return { a: view(0), b: view(1), winner, rounds: Math.min(rounds, PVP_ROUNDS), timeout, left: [lf(0), lf(1)] };
 }
 
 function battle(run: Run, record: boolean, opts: FightOpts) {
@@ -545,8 +552,20 @@ function battle(run: Run, record: boolean, opts: FightOpts) {
       if (allyNow >= 0) e.ally = allyNow;
       if (petNow) e.pet = petNow;
       events.push(e);
+      if (pvp) onTape(pvp, e);
     }
     : () => {};
+  // vs: a blow is recorded twice, by the hero who takes it and by the one who struck it. The two are paired by number.
+  let taking = 0, struck = 0; // the blow landing on you now; your last blow, until you say what it was
+  const onTape = ({ tape, seat, link }: PvpOpp, e: Ev) => {
+    let blow = 0;
+    if (taking && e.target === -1 && (e.kind === 'hit' || e.kind === 'miss' || e.kind === 'block')) { blow = taking; taking = 0; }
+    else if (struck && e.target !== -1 && ['hit', 'crit', 'cast', 'spell', 'dot', 'react'].includes(e.kind)) {
+      const row = tape.rows.find(q => q.blow === struck); struck = 0;
+      if (row) { row.by = e; return; }
+    }
+    tape.rows.push({ x: seat, e, o: link.side?.snap(), blow });
+  };
   if (record) ev('room', opts.intro ? opts.intro : foes[0].boss ? `Room ${n}. ${foes[0].name} the ${bossType(foes[0])} blocks your path!` : `Room ${n}. ${cap(list(foes.map(f => f.name)))} attack${foes.length > 1 ? '' : 's'}!`);
 
   const cls = run.day.cls.id;
@@ -573,7 +592,7 @@ function battle(run: Run, record: boolean, opts: FightOpts) {
   const dmgMul = sp('glass') ? 1.6 : 1;
   let dmgOut = 0; // all damage the hero side did (vs probes measure a build's offence with it)
   const dealt = (f: Foe, d: number, mode: DmgMode = 'true') => {
-    if (pvp) d = pvp.link.side!.receive(d, mode); // the other hero takes it through their own defences
+    if (pvp) { const blow = ++pvp.tape.blows; d = pvp.link.side!.receive(d, mode, false, blow); struck = blow; } // the other hero takes it through their own defences
     else { dmgOut += Math.max(0, Math.min(d, f.hp)); f.hp -= d; }
     if (pvp) dmgOut += d;
     if (cls === 'warlock' && d > 0) siphon += d * 0.15;
@@ -1215,7 +1234,11 @@ function battle(run: Run, record: boolean, opts: FightOpts) {
   } };
 
   /** vs: a blow from the other hero lands on you. Their battle already took off your DEF and added their bonuses. */
-  const receive = (d: number, mode: DmgMode, raw = false): number => {
+  const receive = (d: number, mode: DmgMode, raw = false, blow = 0): number => {
+    const outer = taking; taking = blow; // blows nest: your answer to this one may set off theirs
+    try { return take(d, mode, raw); } finally { taking = outer; }
+  };
+  const take = (d: number, mode: DmgMode, raw: boolean): number => {
     if (hp <= 0 || d <= 0) return 0;
     const o = foes[0];
     if (raw || mode === 'dot') { // conditions and executions skip every defence
@@ -1240,6 +1263,8 @@ function battle(run: Run, record: boolean, opts: FightOpts) {
     hp: () => hp,
     stat: k => s[k] + (k === 'atk' ? frenzy : 0) - (k === 'spd' ? H.chill : 0),
     receive, heal: h => heroHeal(h, ''),
+    snap: () => ({ hp: Math.max(0, Math.round(hp)), maxHp: s.maxHp, mp: Math.round(mp), maxMp: s.maxMp, fs: badges()[0], hs: heroBadges(),
+      al: allies.length ? allies.map(a => `${Math.max(0, Math.round(a.hp))}/${a.maxHp}`).join(' ') : undefined }),
   };
   /** vs: what this battle needs from outside. */
   const vs = {
