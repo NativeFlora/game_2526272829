@@ -5,7 +5,7 @@ import {
   Run, Ev, Foe, Choice, Build, PvpResult, FOE_SPELLS, foeSpellFor, FoeSpell,
 } from './sim';
 import { exchanges } from './exchanges';
-import { captions, moodOf } from './captions';
+import { captionFor, moodOf } from './captions';
 import { utcDate } from './rng';
 import { badName, cleanName } from './names';
 import { synergy } from './synergy';
@@ -1402,13 +1402,13 @@ function clipPay(src: string, back: boolean) {
   el.animate([{ transform: `translate(${x}px, ${y}px)` }, { transform: `translate(${(x + x2) / 2}px, ${y - 60}px)`, easing: 'ease-in' }, { transform: `translate(${x2}px, ${y2}px)` }], { duration: ms, easing: 'ease-out', fill: 'forwards' });
   setTimeout(() => el.remove(), ms);
 }
-/** A clip's caption, in the banner over the arena. It stays up until the next one. */
-let clipLines: ReturnType<typeof captions> | null = null, clipOpening = false, clipNext = false; // the opening fight; the room before it
-function clipCaption(text: string | null | undefined) {
-  const el = document.querySelector<HTMLElement>('.clip-cap'); if (!el || !text) return;
+/** A clip's caption: one line for the whole video, by how its final fight went. */
+function clipCaption(events: Ev[], foes: Foe[], date: string) {
+  const el = document.querySelector<HTMLElement>('.clip-cap'); if (!el) return;
+  const acts = exchanges(events, foes), all = [...foes, ...acts.flatMap(x => x.adds)];
+  const text = captionFor(moodOf(acts, events[0].maxHp, all.reduce((n, f) => n + f.maxHp, 0)), date);
   const wide = [...text].reduce((n, c) => n + (/\p{Extended_Pictographic}/u.test(c) ? 2.6 : 1), 0); // an emoji is as wide as 2 or 3 letters
-  el.textContent = text; el.style.fontSize = `${Math.min(42, Math.floor(465 / (wide * 0.4)))}px`;
-  if (!skip) el.animate([{ transform: 'scale(.8)' }, { transform: 'scale(1.07)', offset: 0.5 }, { transform: 'none' }], { duration: 260, easing: 'ease-out' });
+  el.textContent = text; el.style.fontSize = `${Math.min(52, Math.floor(470 / (wide * 0.4)))}px`;
 }
 /** A clip's score card: who it was, how it ended, the score and the build, and where to play. */
 let clipTag = ''; // where the run placed, when it came off the board
@@ -1512,15 +1512,11 @@ async function cinematic(my: number, events: Ev[], foes: Foe[]): Promise<boolean
       : [{ transform: 'none', opacity: 1 }, { transform: `translate(${60 + k * 14}px, -70px) rotate(150deg)`, opacity: 1, offset: 0.5 }, { transform: `translate(${110 + k * 20}px, 20px) rotate(300deg)`, opacity: 0 }], { duration: ms, easing: 'ease-out', fill: 'forwards' });
   };
 
-  const mood = moodOf(acts, max, [...foes, ...acts.flatMap(x => x.adds)].reduce((n, f) => n + f.maxHp, 0));
-  const verdict = () => clipCaption(clipOpening ? clipLines?.finale(mood) : clipLines?.room(mood));
-
-  setupArena(foes, first); sfx(boss ? 'boss' : 'room'); if (clipOpening) clipCaption(clipLines?.hook(mood));
+  setupArena(foes, first); sfx(boss ? 'boss' : 'room');
   { const st = byId('a-stage')!, ban = byId('a-ban')!, cam = document.createElement('div'); cam.className = 'clip-cam'; st.replaceWith(cam); cam.append(st, ban); }
   show({ intro: true, banner: [boss ? foes[0].name : `Room ${first.room}`, boss ? 'bs' : 'y'] }); bars();
   if (boss) { await sleep(900); show(); clipCam(u(0), 1.35, 900); await sleep(900); clipCam(null, 1, 400); show(); await sleep(350); }
   else { await sleep(500); show(); await sleep(300); }
-  if (!clipOpening && first.room > 1) clipCaption(clipLines?.next());
 
   for (const [n, x] of acts.entries()) {
     if (my !== token) return false;
@@ -1542,7 +1538,7 @@ async function cinematic(my: number, events: Ev[], foes: Foe[]): Promise<boolean
       if (x.lost) return;
       if (x.revived) { clipCam(hero, 1.5, 200); hero.classList.add('dead'); sfx('death'); await sleep(600); show(); say('Gets back up!', 'y'); sfx('revive'); await sleep(650); hush(); }
       else if (!warned && low > 0 && low <= max * 0.2) { // a close call
-        warned = true; show(); clipCam(hero, 1.5, 250); sfx('tock'); say(`${low} HP left!`, 'r'); clipCaption(clipLines?.low()); await sleep(420); sfx('tock'); await sleep(420); hush();
+        warned = true; show(); clipCam(hero, 1.5, 250); sfx('tock'); say(`${low} HP left!`, 'r'); await sleep(420); sfx('tock'); await sleep(420); hush();
       }
       show(); if (heavy || x.revived) clipCam(null, 1, 300); await sleep(heavy ? 200 : 80);
     };
@@ -1566,7 +1562,7 @@ async function cinematic(my: number, events: Ev[], foes: Foe[]): Promise<boolean
       targets.forEach(i => { u(i)?.classList.add('hit'); if (!spell) slash(u(i)); });
       clipNum('f', x.dealt.toLocaleString('en-US'), col, finish); clipJolt(finish ? 12 : x.crit || spell ? 7 : 4, finish ? 0.85 : 0);
       await sleep(finish ? 260 : 90); // the blow hangs for a moment before the foe gives way
-      if (x.kills.length) sfx('kill'); if (finish) verdict();
+      if (x.kills.length) sfx('kill');
       for (const [k, i] of x.kills.entries()) { fell(i, k); if (k < x.kills.length - 1) await sleep(90); }
       if (x.up && !x.lost) { now = { ...now, hp: x.end.hp }; bars(); sfx('heal'); clipNum('h', `+${x.up.toLocaleString('en-US')}`, '#43e1b3'); }
       await sleep(finish ? (boss ? 900 : 380) : x.up ? 330 : 200);
@@ -1577,8 +1573,8 @@ async function cinematic(my: number, events: Ev[], foes: Foe[]): Promise<boolean
     if (x.lost) { await ours(); await theirs(); } else { await theirs(); await ours(); }
   }
   if (my !== token) return false;
-  if (events.some(e => e.kind === 'death')) { sfx('death'); verdict(); show({ heroDead: true, banner: [`Fell in room ${first.room}`, 'r'] }); clipCam(byId('u-1'), 1.25, 1200); await sleep(1500); }
-  else { sfx('clear'); show({ banner: [boss ? 'Boss slain!' : 'Cleared!', 'g'] }); await sleep(boss ? 1000 : 600); if (clipNext) { clipCaption(clipLines?.loop()); await sleep(900); } }
+  if (events.some(e => e.kind === 'death')) { sfx('death'); show({ heroDead: true, banner: [`Fell in room ${first.room}`, 'r'] }); clipCam(byId('u-1'), 1.25, 1200); await sleep(1500); }
+  else { sfx('clear'); show({ banner: [boss ? 'Boss slain!' : 'Cleared!', 'g'] }); await sleep(boss ? 1000 : 600); }
   return my === token;
 }
 async function watch(e: Entry) {
@@ -1594,9 +1590,8 @@ async function watch(e: Entry) {
     // so the video loops into its own opening
     view = { run: upTo(e, last), name: e.name };
     const { events, foes } = fight(view.run);
-    clipLines = __CLIP__ ? captions(`${r.day.date} ${e.name} ${e.score}`) : null; clipOpening = true;
+    if (__CLIP__) clipCaption(events, foes, r.day.date);
     if (!(await animate(my, events, foes))) return;
-    clipOpening = false;
     const end = replay(r.day.date, e.cls, e.stages, e.choices, !e.dead);
     view = { run: r, name: e.name }; reelMusicIn();
     if (typeof end !== 'string') { cue('card', 0); view.run = end; clipCard(e, end, e.score); view.run = r; await new Promise(ok => setTimeout(ok, 3000)); }
@@ -1610,7 +1605,6 @@ async function watch(e: Entry) {
       levels(); break;
     }
     skip = false; cue(r.room === 0 ? 'shop' : 'meet', r.room + 1);
-    if (director && !skip) clipCaption(i === last ? clipLines?.loop() : r.room === 0 ? clipLines?.shop() : null);
     let ok: boolean;
     if (r.room === 0) {
       const bought = [...e.stages[i].items, ...e.stages[i].skills];
@@ -1622,7 +1616,7 @@ async function watch(e: Entry) {
       ok = await visit(my, r, `Meets ${npc.name} the ${npc.role}`, picks, 'Walks on by', levels, kNpc(npc.id, npc.look[0], npc.look[1]));
     }
     if (!ok || i === last) return;
-    const { events, foes } = fight(r); clipNext = i === last - 1;
+    const { events, foes } = fight(r);
     if (!(await animate(my, events, foes))) return;
     if (r.dead) { if (e.choices[i] === 'rise' && rise(r)) { rlAdd(`${e.name} rises again!`, 'ry'); continue; } break; }
     const c = e.choices[i];

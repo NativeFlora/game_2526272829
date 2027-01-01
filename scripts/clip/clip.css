@@ -5,18 +5,18 @@ html, body { overflow: hidden !important; cursor: none; }
 /* the faint embers behind the panels, and a wall painted under the wall: barely seen, but half the time each frame takes */
 body::after { display: none !important; }
 body { background: #1d1418 !important; }
-body > main { position: fixed; inset: 0; max-width: none !important; min-height: 0 !important; margin: 0; padding: 178px 18px 0 !important; }
+body > main { position: fixed; inset: 0; max-width: none !important; min-height: 0 !important; margin: 0; padding: 184px 18px 0 !important; }
 body.replaying #playwrap { display: block; }
 #screen { max-width: none !important; margin: 0 !important; gap: 16px; }
 
 /* the name */
-.clip-name { position: fixed; z-index: 30; top: 24px; left: 18px; right: 18px; height: 74px; display: flex; align-items: center; justify-content: center; gap: 14px;
+.clip-name { position: fixed; z-index: 30; top: 110px; left: 18px; right: 18px; height: 62px; display: flex; align-items: center; justify-content: center; gap: 14px;
   background: #1f1a2e; border: 5px solid #ff7f27; font: 400 36px/1 var(--disp); color: #ff9a4a; white-space: nowrap; }
 .clip-name em { font-style: normal; font-size: 20px; color: #e4edf9; }
 
-/* the caption: how it's going, in the plain white box of a meme */
-.clip-cap { position: fixed; z-index: 30; top: 108px; left: 18px; right: 18px; height: 60px; display: flex; align-items: center; justify-content: center;
-  background: #fff; border: 5px solid #000; font: 400 46px/1 var(--body), 'Noto Color Emoji'; color: #14101a; white-space: nowrap; }
+/* the caption: one line for the whole video, in the plain white box of a meme */
+.clip-cap { position: fixed; z-index: 30; top: 24px; left: 18px; right: 18px; height: 76px; display: flex; align-items: center; justify-content: center;
+  background: #fff; border: 5px solid #000; font: 400 52px/1 var(--body), 'Noto Color Emoji'; color: #14101a; white-space: nowrap; }
 
 /* the arena: sprites and health bars; only a boss is named */
 .stage { height: 390px; border: 5px solid #b97a56 !important; box-shadow: none !important; }
@@ -80,15 +80,15 @@ body.replaying #playwrap { display: block; }
 .stage .keep { right: 34px; }
 .stage:has(.pick:nth-child(6)) :is(.shopper, .keep) { bottom: 16px; } /* room for two rows of wares */
 .stage .paid { position: absolute; left: 50%; top: 50%; z-index: 7; width: 34px !important; height: 34px !important; image-rendering: pixelated; }
-/* the score card takes the whole frame */
-body.finished :is(.clip-name, .clip-cap) { display: none; }
-body.finished > main { padding: 24px 18px 0 !important; }
-.fin { height: 850px; display: flex; flex-direction: column; align-items: center; justify-content: space-evenly; padding: 18px 20px; text-align: center;
+/* the score card takes the frame under the caption */
+body.finished .clip-name { display: none; }
+body.finished > main { padding: 110px 18px 0 !important; }
+.fin { height: 764px; display: flex; flex-direction: column; align-items: center; justify-content: space-evenly; padding: 12px 20px; text-align: center;
   background: #1f1a2e; border: 5px solid #ff7f27; }
 .fin p, .fin h1 { margin: 0; font-family: var(--disp); line-height: 1.05; }
 .fin .f-tag { font-size: 26px; color: #fee761; }
 .fin .f-date { font-size: 18px; color: #b8c4da; }
-.fin .f-hero { width: 176px; height: 176px; image-rendering: pixelated; filter: drop-shadow(0 6px 0 #0008); }
+.fin .f-hero { width: 144px; height: 144px; image-rendering: pixelated; filter: drop-shadow(0 6px 0 #0008); }
 .fin.lost .f-hero { filter: grayscale(.75) brightness(.8) drop-shadow(0 6px 0 #0008); }
 .fin h1 { font-size: var(--name) !important; color: #ff9a4a; white-space: nowrap; }
 .fin .f-cls { font-size: 22px; color: #e4edf9; }
@@ -108,7 +108,7 @@ body.finished > main { padding: 24px 18px 0 !important; }
 .f-play b { font-weight: 400; }
 
 /* the build */
-.hud { display: block !important; height: 296px; margin: 0 !important; padding: 12px 14px !important; background: #1f1a2e !important; border: 5px solid #000 !important; box-shadow: none !important; }
+.hud { display: block !important; height: 290px; margin: 0 !important; padding: 12px 14px !important; background: #1f1a2e !important; border: 5px solid #000 !important; box-shadow: none !important; }
 .hud > :not(.kit) { display: none !important; }
 .hud .kit { display: grid !important; height: 100%; padding: 0 !important; margin: 0 !important; border: 0 !important; background: none !important; box-shadow: none !important;
   grid-template: repeat(var(--rows), minmax(0, 1fr)) / repeat(var(--cols), minmax(0, 1fr)); grid-auto-flow: column; gap: 0 12px; }
