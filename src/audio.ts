@@ -3,6 +3,9 @@
  * Music: a slow, low dungeon loop (pad, bass, sparse plucks; a soft kick joins in battle).
  * Effects: short, bassy thumps and swells, rate-limited so 8x speed stays calm.
  */
+import { playHype, trackFor } from './hype';
+declare const __CLIP__: boolean;
+
 const KEY_VOL = 'dunge.vol', KEY_MUTE = 'dunge.mute';
 const get = (k: string) => { try { return localStorage.getItem(k); } catch { return null; } };
 const set = (k: string, v: string) => { try { localStorage.setItem(k, v); } catch { /* private mode */ } };
@@ -78,19 +81,24 @@ function noise(out: AudioNode, t: number, dur: number, peak: number, type: Biqua
 /** While a clip is filmed nothing plays: effects are noted with their time, then the soundtrack is rendered in one go. */
 let reel: [Sfx, number][] | null = null;
 let reelStart = 0, reelMusic = 0; // the music comes in at reelMusic seconds
-export function startReel() { reel = []; reelStart = performance.now(); origin = reelMusic = 0; }
+let reelTrack: ReturnType<typeof trackFor> | null = null;
+/** A clip begins: its day picks the track, and steps land on that track's beat. */
+export function startReel(date: string) { reel = []; reelStart = performance.now(); origin = reelMusic = 0; if (__CLIP__) { reelTrack = trackFor(date); beat = 60 / reelTrack.bpm; setGrid(1); } }
 /** The music comes in now; until then the clip has only its effects. */
 export function reelMusicIn() { if (reel) origin = reelMusic = clock()!; }
 /** Seconds on the clock sounds are timed by, or null while there is no sound. */
 const clock = () => (reel ? (performance.now() - reelStart) / 1000 : ctx?.state === 'running' ? ctx.currentTime : null);
-/** The filmed run's soundtrack: battle music plus every noted effect, as stereo 16-bit samples. */
+const BIG: Sfx[] = ['crit', 'react', 'death', 'boss', 'revive'];
+/** The filmed run's soundtrack: the day's track plus every noted effect, as stereo 16-bit samples. */
 export async function renderReel(seconds: number, rate = 48000): Promise<Int16Array> {
   const off = new OfflineAudioContext(2, Math.ceil(seconds * rate), rate);
-  ctx = off as unknown as AudioContext; wire(off); battle = true;
-  for (let n = 0; reelMusic + n * BAR < seconds; n++) playBar(reelMusic + n * BAR, n);
+  ctx = off as unknown as AudioContext; wire(off); sfxBus.gain.value = 1;
+  const music = off.createGain(); music.gain.value = 0.5; music.connect(master);
+  if (__CLIP__ && reelTrack) playHype(off, music, reelTrack, reelMusic, seconds, (reel ?? []).filter(([k]) => BIG.includes(k)).map(([, t]) => t));
   for (const [k, t] of reel ?? []) if (t < seconds) playSfx(k, t);
   const buf = await off.startRendering(), l = buf.getChannelData(0), r = buf.getChannelData(1), out = new Int16Array(l.length * 2);
-  for (let i = 0; i < l.length; i++) { out[i * 2] = Math.max(-1, Math.min(1, l[i])) * 32767; out[i * 2 + 1] = Math.max(-1, Math.min(1, r[i])) * 32767; }
+  let peak = 0.01; for (let i = 0; i < l.length; i++) peak = Math.max(peak, Math.abs(l[i]), Math.abs(r[i]));
+  for (let i = 0; i < l.length; i++) { out[i * 2] = (l[i] / peak) * 32000; out[i * 2 + 1] = (r[i] / peak) * 32000; }
   return out;
 }
 
@@ -145,8 +153,8 @@ const ARP = [0, 2, 1, 2, 0, 1, 2, 1]; // eighth-note order within the chord, spa
 const hz = (semi: number) => 110 * Math.pow(2, semi / 12);
 let nextBar = 0, bar = 0, origin = 0;
 /** The beat grid: sixteenth notes, split further at higher game speeds. */
-let step = BEAT / 4;
-export function setGrid(speed: number) { step = BEAT / 4 / Math.max(1, speed); }
+let beat = BEAT, step = BEAT / 4;
+export function setGrid(speed: number) { step = beat / 4 / Math.max(1, speed); }
 function nextTick(t: number) { return origin + Math.ceil((t - origin) / step - 1e-6) * step; }
 const LEAD = 0.02;
 /**

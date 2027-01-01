@@ -1991,7 +1991,7 @@ if (__CLIP__) {
       const e = replayEntry(o); if (typeof e === 'string') throw new Error(e);
       paintBackdrops(); await backdropsReady;
       homeEl.hidden = true; homeEl.innerHTML = ''; document.body.classList.remove('at-home');
-      clipTag = String(o.tag ?? ''); director = plan; startReel(); await watch(e);
+      clipTag = String(o.tag ?? ''); director = plan; startReel(e.date); await watch(e);
     },
     sound: renderReel,
   };
