@@ -3,6 +3,10 @@ main = "src/index.ts"
 compatibility_date = "2026-11-01"
 workers_dev = true
 
+# Starts the daily YouTube clip just after the day's board closes (UTC). The later two cover a start that GitHub loses.
+[triggers]
+crons = ["7 0 * * *", "37 0 * * *", "7 2 * * *"]
+
 # One SQLite-backed Durable Object per UTC day holds that day's runs (free plan, nothing to pre-create).
 [[durable_objects.bindings]]
 name = "DAY"

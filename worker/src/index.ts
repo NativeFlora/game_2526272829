@@ -2,13 +2,14 @@
 // One run per player per day; runs are re-simulated by every client before they're shown.
 // Shared replays: POST /r {run: {r, n}} stores a packed replay (src/replaycode.ts) and the hero's name, never on the board,
 // and returns its short code; GET /r/<code> reads it.
+// It also starts the daily YouTube clip (scheduled, below), as GitHub's own timer runs hours late.
 // Names with slurs or profanity are stored as "Anonymous" (src/names.ts, shared with the game).
 import { DurableObject } from 'cloudflare:workers';
 import { cleanName } from '../../src/names';
 import { Match } from './match';
 export { Match };
 
-interface Env { DAY: DurableObjectNamespace<Day>; MATCH: DurableObjectNamespace<Match>; SHARES: DurableObjectNamespace<Shares> }
+interface Env { DAY: DurableObjectNamespace<Day>; MATCH: DurableObjectNamespace<Match>; SHARES: DurableObjectNamespace<Shares>; CLIP_GITHUB_TOKEN?: string }
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const MAX_RUN = 20_000;      // bytes of JSON per run
@@ -144,5 +145,14 @@ export default {
       return r === 'ok' ? json({ ok: true }, 201) : r === 'dupe' ? json({ error: 'already played' }, 409) : json({ error: 'limit' }, 429);
     }
     return json({ error: 'method' }, 405);
+  },
+  /** Starts the "Daily YouTube clip" job (.github/workflows/clip.yml), which stops by itself if the day is already posted. */
+  async scheduled(_: ScheduledController, env: Env): Promise<void> {
+    if (!env.CLIP_GITHUB_TOKEN) return console.log('CLIP_GITHUB_TOKEN not set, not starting the clip job');
+    const res = await fetch('https://api.github.com/repos/NativeFlora/game_2526272829/actions/workflows/clip.yml/dispatches', {
+      method: 'POST', body: JSON.stringify({ ref: 'main', inputs: { upload: 'true' } }),
+      headers: { Authorization: `Bearer ${env.CLIP_GITHUB_TOKEN}`, Accept: 'application/vnd.github+json', 'User-Agent': 'dunge-io-board' }, // GitHub refuses calls without a User-Agent
+    });
+    if (!res.ok) throw new Error(`GitHub answered ${res.status} to starting the clip job: ${(await res.text()).slice(0, 200)}`); // shows as a failed cron event
   },
 };

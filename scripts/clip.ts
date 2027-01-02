@@ -120,6 +120,7 @@ async function open(browser: Browser, run: Clip, speeds: number[]): Promise<Page
   await page.evaluate(({ run, speeds, name, cls, rows, cols }) => {
     const w = window as any, bar = document.createElement('div'), em = document.createElement('em');
     bar.className = 'clip-name'; bar.textContent = name; em.textContent = cls; bar.appendChild(em); document.body.appendChild(bar);
+    const cap = document.createElement('div'); cap.className = 'clip-cap'; document.body.appendChild(cap); // src/main.ts fills it in
     // long names shrink to fit; one that would get too small beside its class has the bar to itself
     const fit = (room: number, max: number) => Math.min(max, Math.floor(room / (name.length * 0.95))), beside = fit(460 - cls.length * 18, 36);
     if (beside < 24) em.remove();
