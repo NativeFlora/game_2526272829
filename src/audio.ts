@@ -80,12 +80,16 @@ function noise(out: AudioNode, t: number, dur: number, peak: number, type: Biqua
 // ---------- filming (scripts/clip.ts) ----------
 /** While a clip is filmed nothing plays: effects are noted with their time, then the soundtrack is rendered in one go. */
 let reel: [Sfx, number][] | null = null;
-let reelStart = 0, reelMusic = 0; // the music comes in at reelMusic seconds
+let reelStart = 0, reelDrop = 0, reelAgain = 0; // when the opening fight is decided, and when the run starts
 let reelTrack: ReturnType<typeof trackFor> | null = null;
 /** A clip begins: its day picks the track, and steps land on that track's beat. */
-export function startReel(date: string) { reel = []; reelStart = performance.now(); origin = reelMusic = 0; if (__CLIP__) { reelTrack = trackFor(date); beat = 60 / reelTrack.bpm; setGrid(1); } }
-/** The music comes in now; until then the clip has only its effects. */
-export function reelMusicIn() { if (reel) origin = reelMusic = clock()!; }
+export function startReel(date: string) { reel = []; reelStart = performance.now(); origin = reelDrop = reelAgain = 0; if (__CLIP__) { reelTrack = trackFor(date); beat = 60 / reelTrack.bpm; setGrid(1); } }
+/** The music starts over from its first beat. */
+export function reelRestart() { if (reel) origin = reelAgain = clock()!; }
+/** Milliseconds until the track's next `beats`-beat line that is at least `ms` away. */
+export function reelLine(beats: number, ms = 0) { const now = clock()!, len = beat * beats; return (origin + Math.ceil((now + ms / 1000 - origin) / len - 1e-6) * len - now) * 1000; }
+/** The blow that decides the opening fight lands in `ms`: the track drops on it. */
+export function reelDropIn(ms: number) { if (reel) reelDrop = clock()! + ms / 1000; }
 /** Seconds on the clock sounds are timed by, or null while there is no sound. */
 const clock = () => (reel ? (performance.now() - reelStart) / 1000 : ctx?.state === 'running' ? ctx.currentTime : null);
 const BIG: Sfx[] = ['crit', 'react', 'death', 'boss', 'revive'];
@@ -94,7 +98,12 @@ export async function renderReel(seconds: number, rate = 48000): Promise<Int16Ar
   const off = new OfflineAudioContext(2, Math.ceil(seconds * rate), rate);
   ctx = off as unknown as AudioContext; wire(off); sfxBus.gain.value = 1;
   const music = off.createGain(); music.gain.value = 0.5; music.connect(master);
-  if (__CLIP__ && reelTrack) playHype(off, music, reelTrack, reelMusic, seconds, (reel ?? []).filter(([k]) => BIG.includes(k)).map(([, t]) => t));
+  if (__CLIP__ && reelTrack) { // over the opening fight, from the blow that decides it, and again from the top for the run
+    const hits = (reel ?? []).filter(([k]) => BIG.includes(k)).map(([, t]) => t), again = reelAgain || seconds;
+    if (reelDrop) playHype(off, music, reelTrack, 0, reelDrop, hits, 'build');
+    playHype(off, music, reelTrack, reelDrop, again, hits, reelDrop ? 'drop' : '');
+    if (reelAgain) playHype(off, music, reelTrack, reelAgain, seconds, hits);
+  }
   for (const [k, t] of reel ?? []) if (t < seconds) playSfx(k, t);
   const buf = await off.startRendering(), l = buf.getChannelData(0), r = buf.getChannelData(1), out = new Int16Array(l.length * 2);
   let peak = 0.01; for (let i = 0; i < l.length; i++) peak = Math.max(peak, Math.abs(l[i]), Math.abs(r[i]));

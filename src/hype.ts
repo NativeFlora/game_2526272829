@@ -79,14 +79,18 @@ class Synth {
     const g = this.amp(t, v * 0.22, 0.02, rel, 0.002), lp = this.filter('lowpass', 5000); lp.frequency.setValueAtTime(5000, t); lp.frequency.exponentialRampToValueAtTime(900, t + rel); this.osc(type, this.hz(semi, oct), t, t + rel + 0.1, lp); lp.connect(g); g.connect(this.lead);
   }
   each(p: Notes, t: number, f: (t: number, semi: number, len: number) => void) { p.forEach((x, i) => { if (x === null) return; let j = i + 1; while (j < p.length && p[j] === null) j++; f(t + i * this.s16, x, (j - i) * this.s16); }); }
-  bar(t: number, n: number) {
-    const d = this.k.drums[n % this.k.drums.length], turn = n % 8 === 7, hits = (p: string | undefined, f: (t: number, v: number) => void) => [...(p ?? '')].forEach((x, i) => {
+  /** One bar. A build of half a bar leads up to `drop`, if the bar reaches it. */
+  bar(t: number, n: number, drop = Infinity) {
+    const build = drop - this.s16 * 8 - 0.001; // from here the groove gives way to the roll
+    const d = this.k.drums[n % this.k.drums.length], turn = n % 8 === 7 && build > t + this.s16 * 16, hits = (p: string | undefined, f: (t: number, v: number) => void) => [...(p ?? '')].forEach((x, i) => {
       if (x === '.' || (turn && i >= 8)) return; const at = t + i * this.s16; // the last half bar of eight is the fill
+      if (at >= build) return;
       if (x === 'r') [0, 1, 2].forEach(j => f(at + (j * this.s16) / 3, 0.6 + j * 0.15)); else f(at, x === 'X' ? 1 : 0.78);
     });
     if (n % 8 === 0) this.crash(t);
     hits(d.kick, (at, v) => this.kick(at, v)); hits(d.clap, (at, v) => this.clap(at, v)); hits(d.hat, (at, v) => this.hat(at, v)); hits(d.open, (at, v) => this.hat(at, v, true));
     if (turn) for (let i = 8; i < 16; i++) { this.clap(t + i * this.s16, 0.3 + (i - 8) * 0.07); if (i >= 12) this.clap(t + (i + 0.5) * this.s16, 0.3 + (i - 8) * 0.06); }
+    for (let i = 0; i < 12; i++) { const a = drop - this.s16 * (8 - i / 2); if (a >= t && a < t + this.s16 * 16) this.clap(a, 0.35 + i * 0.05); } // then two sixteenths of nothing (playHype), then the drop
     for (const p of this.k.parts) p(this, t, n, n % 16 >= 8);
   }
 }
@@ -127,9 +131,12 @@ export const TRACKS: Track[] = [
 ];
 /** The day's track: each in turn. */
 export const trackFor = (date: string) => TRACKS[Math.floor(Date.parse(`${date}T00:00:00Z`) / 864e5) % TRACKS.length];
-/** Play a track into an offline mix from `from` to `to`, leaning back for a moment at each time in `hits` so the big blows land. */
-export function playHype(c: C, out: AudioNode, k: Track, from: number, to: number, hits: number[]) {
-  const duck = c.createGain(); duck.connect(out); duck.gain.setValueAtTime(1, 0);
-  let last = -1; for (const h of hits) if (h > from && h - last > 0.35) { duck.gain.setValueAtTime(0.4, h); duck.gain.linearRampToValueAtTime(1, h + 0.3); last = h; }
-  const s = new Synth(c, duck, k); for (let n = 0, t = from; t < to; n++, t += s.s16 * 16) s.bar(t, n);
+/** Play a track into an offline mix from `from` to `to`, then cut it dead. It leans back for a moment at each time in `hits` so
+ *  the big blows land. As a build it rolls up to `to` and leaves a breath of silence there; as a drop it comes in at its fullest. */
+export function playHype(c: C, out: AudioNode, k: Track, from: number, to: number, hits: number[], as: 'build' | 'drop' | '' = '') {
+  const duck = c.createGain(), gate = c.createGain(); duck.connect(gate); gate.connect(out); duck.gain.setValueAtTime(1, 0);
+  let last = -1; for (const h of hits) if (h > from + 0.1 && h < to - 0.1 && h - last > 0.35) { duck.gain.setValueAtTime(0.4, h); duck.gain.linearRampToValueAtTime(1, h + 0.3); last = h; }
+  const s = new Synth(c, duck, k), bar = s.s16 * 16, end = as === 'build' ? to - s.s16 * 2 : to;
+  gate.gain.setValueAtTime(1, 0); gate.gain.setValueAtTime(1, end - 0.01); gate.gain.linearRampToValueAtTime(0, end);
+  for (let n = 0; from + n * bar < to - 0.01; n++) s.bar(from + n * bar, as === 'drop' ? n + 8 : n, as === 'build' ? to : undefined);
 }

@@ -20,7 +20,7 @@ import { VsLink, VsState, VsPlayer, hostMatch, vsOnline } from './vsnet';
 import { kArena, kWall } from './kenney';
 import { homeScene, startWalkers } from './home';
 import { spellBeam, retaliate, spellRamp } from './fx';
-import { sfx as rawSfx, Sfx, startReel, reelMusicIn, renderReel, unlock, setVolume, setMuted, setBattle, audioState, gridDelay, setGrid, mumble } from './audio';
+import { sfx as rawSfx, Sfx, startReel, reelRestart, reelLine, reelDropIn, renderReel, unlock, setVolume, setMuted, setBattle, audioState, gridDelay, setGrid, mumble } from './audio';
 /** Sound: in battle it lands on the music's beat grid; quiet while a battle is being skipped (bar the final beat). */
 const sfx = (k: Sfx) => { const b = mode === 'battle'; if (director && skip) return; if (!(b && skip) || k === 'clear' || k === 'death') rawSfx(k, b && !skip); };
 // Kenney Tiny Dungeon backdrops, painted once and handed to the stylesheet.
@@ -1402,6 +1402,9 @@ function clipPay(src: string, back: boolean) {
   el.animate([{ transform: `translate(${x}px, ${y}px)` }, { transform: `translate(${(x + x2) / 2}px, ${y - 60}px)`, easing: 'ease-in' }, { transform: `translate(${x2}px, ${y2}px)` }], { duration: ms, easing: 'ease-out', fill: 'forwards' });
   setTimeout(() => el.remove(), ms);
 }
+/** A clip opens on its final fight, and the blow that decides it lands on the music's drop. */
+let clipOpening = false;
+const real = (ms: number) => new Promise(ok => setTimeout(ok, Math.max(0, ms)));
 /** A clip's caption: one line for the whole video, by how its final fight went. */
 function clipCaption(events: Ev[], foes: Foe[], date: string) {
   const el = document.querySelector<HTMLElement>('.clip-cap'); if (!el) return;
@@ -1512,6 +1515,11 @@ async function cinematic(my: number, events: Ev[], foes: Foe[]): Promise<boolean
       : [{ transform: 'none', opacity: 1 }, { transform: `translate(${60 + k * 14}px, -70px) rotate(150deg)`, opacity: 1, offset: 0.5 }, { transform: `translate(${110 + k * 20}px, 20px) rotate(300deg)`, opacity: 0 }], { duration: ms, easing: 'ease-out', fill: 'forwards' });
   };
 
+  // the deciding blow of the opening fight takes `ms` to wind up: hold back first so that it lands on a half-bar line, then wait for the line itself
+  let line = 0, dropped = false;
+  const windUp = async (ms: number) => { if (!clipOpening) return; const to = reelLine(2, ms * 1.25); line = performance.now() + to; reelDropIn(to); dropped = true; await real(to - ms * 1.25); };
+  const land = async () => { if (line) await real(line - performance.now() - 12); line = 0; };
+
   setupArena(foes, first); sfx(boss ? 'boss' : 'room');
   { const st = byId('a-stage')!, ban = byId('a-ban')!, cam = document.createElement('div'); cam.className = 'clip-cam'; st.replaceWith(cam); cam.append(st, ban); }
   show({ intro: true, banner: [boss ? foes[0].name : `Room ${first.room}`, boss ? 'bs' : 'y'] }); bars();
@@ -1529,8 +1537,9 @@ async function cinematic(my: number, events: Ev[], foes: Foe[]): Promise<boolean
     const theirs = async () => {
       if (x.foe < 0 && !x.down) return;
       const foe = x.foe >= 0 && !gone.has(x.foe) ? u(x.foe) : null, heavy = x.down >= max * 0.2 || x.lost;
+      if (x.lost) await windUp(560);
       if (heavy) { clipCam(hero, x.lost ? 1.6 : 1.3, 300); await sleep(x.lost ? 450 : 150); }
-      clipLeap(foe, hero, foe?.classList.contains('big') ? 0.4 : 0.7); await sleep(110);
+      clipLeap(foe, hero, foe?.classList.contains('big') ? 0.4 : 0.7); await sleep(110); await land();
       const low = x.lost ? 0 : x.low; now = { ...now, hp: low }; bars();
       if (x.down) { sfx(heavy ? 'crit' : 'hurt'); hero.classList.add('hit'); slash(hero); clipNum('h', `-${x.down.toLocaleString('en-US')}`, '#ff5a5a'); clipJolt(heavy ? 9 : 4, x.lost ? 0.8 : 0); }
       else { sfx(x.parry === 'Dodged' ? 'miss' : 'block'); clipNum('h', x.parry, '#75e3ff'); if (x.parry === 'Dodged') hero.style.transform = 'translate(-26px, 0)'; }
@@ -1547,7 +1556,8 @@ async function cinematic(my: number, events: Ev[], foes: Foe[]): Promise<boolean
       if (!x.by && !x.kills.length) return;
       const targets = x.kills.length ? x.kills : [prey], spell = x.by === 'spell', ally = x.by === 'ally' ? byId('al' + x.ally) : null, col = spell ? spellRamp(x.sp)[2] : elCol(x.by === 'status' ? x.el : '') ?? '#fee761';
       const who = ally ?? hero, frame = byId('a-stage')!.parentElement!;
-      if (finish) { frame.classList.add('slow'); clipCam(hero, boss ? 1.6 : 1.35, 350 * slow); }
+      if (finish) { frame.classList.add('slow'); clipCam(hero, boss ? 1.6 : 1.35, 350 * slow);
+        await windUp((x.spells.length ? 260 * slow : 0) + x.shots.filter(([sp]) => sp !== x.sp).length * 150 + (spell ? 170 : x.by === 'thorns' ? 100 : x.by === 'pet' ? 120 : x.by === 'status' ? 0 : 110 * slow + 100)); }
       if (x.spells.length) { sfx('spell'); castGlow(x.spells[0]); clipSpells(x.spells); hero.classList.add('cast'); await sleep(260 * slow); }
       for (const [sp, all] of x.shots) if (sp !== x.sp) { castGlow(sp); fxBeam(sp, all ? bFoes.map((_, i) => i).filter(i => !gone.has(i)) : targets); sfx('spell'); await sleep(150); } // the others that hit it fly first
       if (spell) { fxBeam(x.sp, targets); if (finish) clipCam(u(prey), boss ? 1.5 : 1.35, 260); await sleep(170); }
@@ -1557,6 +1567,7 @@ async function cinematic(my: number, events: Ev[], foes: Foe[]): Promise<boolean
         who.style.transform = `translate(-${finish ? 34 : 18}px, 0)`; await sleep(110 * slow);
         clipLeap(who, u(prey)); if (finish) clipCam(u(prey), boss ? 1.5 : 1.35, 200); await sleep(100);
       }
+      await land();
       now = { ...now, foes: x.end.foes.map((v, i) => (gone.has(i) ? 0 : Math.max(0, v))) }; bars();
       sfx(finish || x.crit ? 'crit' : spell ? 'react' : 'hit'); if (finish) sfx('react');
       targets.forEach(i => { u(i)?.classList.add('hit'); if (!spell) slash(u(i)); });
@@ -1573,7 +1584,7 @@ async function cinematic(my: number, events: Ev[], foes: Foe[]): Promise<boolean
     if (x.lost) { await ours(); await theirs(); } else { await theirs(); await ours(); }
   }
   if (my !== token) return false;
-  if (events.some(e => e.kind === 'death')) { sfx('death'); show({ heroDead: true, banner: [`Fell in room ${first.room}`, 'r'] }); clipCam(byId('u-1'), 1.25, 1200); await sleep(1500); }
+  if (events.some(e => e.kind === 'death')) { if (!dropped) { await windUp(0); await land(); } sfx('death'); show({ heroDead: true, banner: [`Fell in room ${first.room}`, 'r'] }); clipCam(byId('u-1'), 1.25, 1200); await sleep(1500); }
   else { sfx('clear'); show({ banner: [boss ? 'Boss slain!' : 'Cleared!', 'g'] }); await sleep(boss ? 1000 : 600); }
   return my === token;
 }
@@ -1586,15 +1597,18 @@ async function watch(e: Entry) {
   view = { run: r, name: e.name };
   const last = director ? Math.min(e.stages.length, e.choices.length + (e.dead ? 1 : 0)) - 1 : -1; // a clip's final fight
   if (director) {
-    // it opens on that fight, with no music; then the score card; then the run from the start, up to the moment that fight begins,
+    // it opens on that fight, the music building to the blow that decides it; then the score card; then the run from the start, up to the moment that fight begins,
     // so the video loops into its own opening
     view = { run: upTo(e, last), name: e.name };
     const { events, foes } = fight(view.run);
     if (__CLIP__) clipCaption(events, foes, r.day.date);
+    clipOpening = true;
     if (!(await animate(my, events, foes))) return;
+    clipOpening = false;
     const end = replay(r.day.date, e.cls, e.stages, e.choices, !e.dead);
-    view = { run: r, name: e.name }; reelMusicIn();
-    if (typeof end !== 'string') { cue('card', 0); view.run = end; clipCard(e, end, e.score); view.run = r; await new Promise(ok => setTimeout(ok, 3000)); }
+    view = { run: r, name: e.name };
+    if (typeof end !== 'string') { cue('card', 0); view.run = end; clipCard(e, end, e.score); view.run = r; await real(reelLine(1, 2900)); } // cut on the beat
+    reelRestart();
     document.body.classList.remove('finished');
   }
   for (let i = 0; i < e.stages.length; i++) {
@@ -1615,7 +1629,8 @@ async function watch(e: Entry) {
       const picks = keys.map(k => { const o = r.offers.find(x => x.key === k); return { name: o?.name ?? k, src: o ? offerIcon(o) : starSprite(), take: () => { npcBuy(r, k); }, give: /^(pawn|sac|unlearn):/.test(k) }; });
       ok = await visit(my, r, `Meets ${npc.name} the ${npc.role}`, picks, 'Walks on by', levels, kNpc(npc.id, npc.look[0], npc.look[1]));
     }
-    if (!ok || i === last) return;
+    if (!ok) return;
+    if (i === last) return void await real(reelLine(1)); // the loop comes round on the beat
     const { events, foes } = fight(r);
     if (!(await animate(my, events, foes))) return;
     if (r.dead) { if (e.choices[i] === 'rise' && rise(r)) { rlAdd(`${e.name} rises again!`, 'ry'); continue; } break; }
