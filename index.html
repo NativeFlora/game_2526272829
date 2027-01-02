@@ -814,14 +814,20 @@ body.names .d-desc, body.names .combos, body.names .offer .small, body.names .ch
 .vs-q { width: 64px; height: 64px; display: grid; place-items: center; font: 400 40px Silkscreen, monospace; color: #9a8a74; }
 img.champ { scale: -1 1; }
 /* Necromancer's skeletons: in front of the hero, facing the foes */
-.side.h .allies { display: flex; align-items: end; gap: 6px; }
+.side.h .allies, .side.duel .allies { display: flex; align-items: end; gap: 6px; }
 .unit.ally .spr { width: clamp(40px, 7vw, 64px); scale: -1 1; }
-.side.h .pets { display: grid; grid-template-columns: repeat(2, auto); align-items: end; gap: 4px 8px; align-self: end; margin: 0 0 4px 6px; }
-.side.h .pet { position: relative; transition: transform .18s, filter .18s; filter: drop-shadow(0 3px 0 #0005); }
-.side.h .pet .spr { display: block; width: clamp(26px, 4.2vw, 40px); image-rendering: pixelated; }
-.side.h .pet.act { transform: translateY(-8px) scale(1.15); filter: drop-shadow(0 0 6px #ffd84a); }
+.side.h .pets, .side.duel .pets { display: grid; grid-template-columns: repeat(2, auto); align-items: end; gap: 4px 8px; align-self: end; margin: 0 0 4px 6px; }
+.side.duel .pets { margin: 0 6px 4px 0; }
+.side.h .pet, .side.duel .pet { position: relative; transition: transform .18s, filter .18s; filter: drop-shadow(0 3px 0 #0005); }
+.side.h .pet .spr, .side.duel .pet .spr { display: block; width: clamp(26px, 4.2vw, 40px); image-rendering: pixelated; }
+.side.h .pet.act, .side.duel .pet.act { transform: translateY(-8px) scale(1.15); filter: drop-shadow(0 0 6px #ffd84a); }
 .unit.ally .nm span { display: none; }
 .unit.ally.gone { opacity: 0; transform: scale(.6) translateY(10px); } /* the other hero faces you; 'scale' leaves the arena's own transforms alone */
+/* vs: the other hero's side mirrors yours: same size, their skeletons in front of them, their pets beside them */
+.side.f.duel { display: flex; flex-direction: row-reverse; justify-content: center; gap: 4%; }
+.side.f.duel .foe .spr { width: clamp(64px, 12vw, 104px); }
+.side.f.duel .foe .badges { max-width: 200px; }
+.side.f.duel .unit.ally .spr { scale: 1 1; }
 body.lite .vs-keep.vs-keep.vs-keep.vs-keep, body.names .vs-keep.vs-keep.vs-keep.vs-keep { display: block !important; }
 </style>
 </head>
