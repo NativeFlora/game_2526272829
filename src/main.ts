@@ -1517,7 +1517,7 @@ async function cinematic(my: number, events: Ev[], foes: Foe[]): Promise<boolean
 
   // the deciding blow of the opening fight takes `ms` to wind up: hold back first so that it lands on a half-bar line, then wait for the line itself
   let line = 0, dropped = false;
-  const windUp = async (ms: number) => { if (!clipOpening) return; const to = reelLine(2, ms * 1.25); line = performance.now() + to; reelDropIn(to); dropped = true; await real(to - ms * 1.25); };
+  const windUp = async (ms: number) => { if (!clipOpening) return; const to = reelLine(2, ms * 1.25); line = performance.now() + to; reelDropIn(to); dropped = true; await real(to - ms * 1.25 - 12); };
   const land = async () => { if (line) await real(line - performance.now() - 12); line = 0; };
 
   setupArena(foes, first); sfx(boss ? 'boss' : 'room');
